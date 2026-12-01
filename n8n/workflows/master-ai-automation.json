@@ -1,0 +1,1900 @@
+{
+  "name": "Master AI Automation",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "master-ai-automation",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "11000000-0000-4000-8000-000000000001",
+      "name": "Backend Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -1200,
+        0
+      ],
+      "webhookId": "master-ai-automation",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_ME",
+          "name": "Agent webhook secret"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw=$input.first().json; const b=raw.body??raw; const allowed=new Set(['create_reminder','update_reminder','delete_reminder','process_scheduled_reminders','execute_approved_task','gmail_search','gmail_read','gmail_draft','gmail_reply','gmail_send','gmail_archive','gmail_mark_read','whatsapp_send','sms_send','call_request']); const action=b.action??b.payload?.action; if(!allowed.has(action)) throw new Error('Unsupported or missing action'); const uid=b.user_id??b.userId; if(!uid||typeof uid!=='string') throw new Error('user_id is required'); if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(b.executionId??'')) throw new Error('Backend executionId must be a UUID'); let callback; try { callback=new URL(b.callbackUrl); } catch { throw new Error('Backend callbackUrl must be an absolute URL'); } if(callback.pathname!=='/api/automations/callback'||!['https:','http:'].includes(callback.protocol)) throw new Error('callbackUrl is not the automation callback endpoint'); const p=b.payload;if(!p||typeof p!=='object'||Array.isArray(p)) throw new Error('payload must be an object'); const approved=b.approved===true||p.approved===true; const approvalRecordId=b.approval_record_id??p.approval_record_id; const needsApproval=['execute_approved_task','gmail_send','whatsapp_send','sms_send'].includes(action); if(needsApproval&&(!approved||typeof approvalRecordId!=='string'))throw new Error('Sensitive action requires an approved, single-use approval record'); const id=p.reminder_id??p.reminderId??p.id; if(['update_reminder','delete_reminder'].includes(action)&&!id)throw new Error('reminder_id is required'); if(action==='create_reminder'&&(!p.title||typeof p.title!=='string'||p.title.trim().length>200||typeof p.remind_at!=='string'||Number.isNaN(new Date(p.remind_at).getTime())||!/(?:Z|[+-][0-9]{2}:[0-9]{2})$/i.test(p.remind_at)))throw new Error('create_reminder requires a title and valid remind_at'); if(action==='execute_approved_task'&&!(p.task_id??p.taskId))throw new Error('Approved task execution requires task_id'); if(action==='gmail_search'&&(typeof p.query!=='string'||p.query.length>500))throw new Error('gmail_search requires a query up to 500 characters'); if(['gmail_read','gmail_reply'].includes(action)&&!(p.message_id??p.messageId??p.thread_id??p.threadId))throw new Error(action+' requires a message or thread id'); if(['gmail_draft','gmail_reply'].includes(action)&&(!p.to||!p.subject||!(p.body??p.message)))throw new Error('Email draft/send requires to, subject and body'); if(action==='gmail_send'&&!p.draft_id&&(!p.to||!p.subject||!(p.body??p.message)))throw new Error('Email send requires a draft_id or to, subject and body'); if(['gmail_archive','gmail_mark_read'].includes(action)&&!(p.query||p.message_id||p.messageId))throw new Error(action+' requires a Gmail query or message id'); if(['whatsapp_send','sms_send'].includes(action)&&(typeof p.to!=='string'||!/^\\+[1-9]\\d{7,14}$/.test(p.to)||typeof p.message!=='string'||!p.message.trim()||p.message.length>1600))throw new Error('SMS/WhatsApp requires E.164 recipient and a message up to 1600 characters'); if(['create_reminder','update_reminder'].includes(action)&&p.recurrence&&!['daily','weekly','weekdays','monthly'].includes(String(p.recurrence).toLowerCase()))throw new Error('recurrence must be daily, weekly, weekdays or monthly'); const route=action.endsWith('_reminder')||action==='create_reminder'?'reminders':action==='process_scheduled_reminders'?'scheduled':action==='execute_approved_task'?'tasks':action.startsWith('gmail_')?'gmail':action==='whatsapp_send'||action==='sms_send'?'communications':'calls'; return [{json:{route,master:{source:'backend',executionId:b.executionId,callbackUrl:b.callbackUrl,action,user_id:uid,payload:p,approved,approvalRecordId,automationId:b.automationId??null}}}];"
+      },
+      "id": "11000000-0000-4000-8000-000000000002",
+      "name": "Validate and route request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -960,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ ['execute_approved_task','gmail_send','whatsapp_send','sms_send'].includes($json.master.action) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "11000000-0000-4000-8000-000000000031",
+      "name": "Sensitive action needs approval claim?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -760,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $env.SUPABASE_URL+'/rest/v1/approval_records?id=eq.'+encodeURIComponent($json.master.approvalRecordId)+'&user_id=eq.'+encodeURIComponent($json.master.user_id)+'&decision=eq.approved&consumed_at=is.null' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.SUPABASE_ANON_KEY }}"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { consumed_at: $now.toISO() } }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "outputPropertyName": "approvalClaim"
+            }
+          }
+        }
+      },
+      "id": "11000000-0000-4000-8000-000000000032",
+      "name": "Claim approved action once",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -520,
+        -160
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_ME",
+          "name": "Supabase Service Role"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "jsCode": "const m=$json.master;const response=$json.approvalClaim??{};const rows=response.body??response;if((response.statusCode??200)>=400||!Array.isArray(rows)||rows.length!==1)throw new Error('Approval is missing, already consumed, or not owned by this user');const row=rows[0],stored=row.action_payload;if(row.action_type!=='trigger_automation')throw new Error('Approval record is not an automation approval');if(!stored||stored.action!==m.action||!stored.payload)throw new Error('Approval does not authorize this action');const clean=v=>{if(Array.isArray(v))return v.map(clean);if(v&&typeof v==='object'){const out={};for(const k of Object.keys(v).sort())if(k!=='approved'&&k!=='approval_record_id')out[k]=clean(v[k]);return out;}return v;};if(JSON.stringify(clean(stored.payload))!==JSON.stringify(clean(m.payload)))throw new Error('Approved payload differs from the requested action');return [{json:{route:$('Validate and route request').first().json.route,master:m}}];"
+      },
+      "id": "11000000-0000-4000-8000-000000000033",
+      "name": "Verify approval payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -280,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'accepted', executionId: $json.master.executionId } }}",
+        "options": {}
+      },
+      "id": "11000000-0000-4000-8000-000000000003",
+      "name": "Accept backend request",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        -520,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      },
+      "id": "11000000-0000-4000-8000-000000000004",
+      "name": "Scheduled reminder poll",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -1200,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{json:{route:'scheduled',master:{source:'schedule',executionId:null,callbackUrl:null,action:'process_scheduled_reminders',user_id:null,payload:{},approved:false,automationId:null}}}];"
+      },
+      "id": "11000000-0000-4000-8000-000000000005",
+      "name": "Build scheduled run context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -960,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "reminders",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Reminder Agent"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "scheduled",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Scheduled Notifications Agent"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "tasks",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Approved Task Agent"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "gmail",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Gmail Agent"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "communications",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "WhatsApp SMS Agent"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.route }}",
+                    "rightValue": "calls",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Calls Disabled"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "11000000-0000-4000-8000-000000000006",
+      "name": "AI Action Switch",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        -480,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const m=$json.master,p=m.payload; const base='/rest/v1/reminders'; let method,path,body=null; if(m.action==='create_reminder'){ if(!p.title||typeof p.title!=='string'||p.title.trim().length>200) throw new Error('Reminder title is required (max 200 characters)'); const d=new Date(p.remind_at); if(typeof p.remind_at!=='string'||Number.isNaN(d.getTime())||!/(?:Z|[+-][0-9]{2}:[0-9]{2})$/i.test(p.remind_at)) throw new Error('remind_at must include Z or a numeric UTC offset'); const tz=p.timezone??'UTC'; try { new Intl.DateTimeFormat('en-US',{timeZone:tz}); } catch { throw new Error('Invalid IANA timezone'); } if(p.priority&&!['low','medium','high'].includes(p.priority)) throw new Error('Invalid reminder priority'); method='POST';path=base;body={user_id:m.user_id,title:p.title.trim(),message:p.message??null,remind_at:d.toISOString(),timezone:tz,recurrence:p.recurrence??null,priority:p.priority??'medium',status:'pending',task_id:p.task_id??null}; } else { const id=p.reminder_id??p.reminderId??p.id; if(!id) throw new Error('reminder_id is required'); path=base+'?id=eq.'+encodeURIComponent(id)+'&user_id=eq.'+encodeURIComponent(m.user_id); if(m.action==='update_reminder'){ method='PATCH';body={}; for(const k of ['title','message','remind_at','timezone','recurrence','priority','status','snoozed_until','task_id']) if(p[k]!==undefined) body[k]=p[k]; if(Object.keys(body).length===0) throw new Error('No supported reminder fields supplied'); if(body.timezone){try{new Intl.DateTimeFormat('en-US',{timeZone:body.timezone});}catch{throw new Error('Invalid IANA timezone');}} if(body.snoozed_until){const d=new Date(body.snoozed_until);if(Number.isNaN(d.getTime())||!/(?:Z|[+-][0-9]{2}:[0-9]{2})$/i.test(body.snoozed_until))throw new Error('snoozed_until must include Z or a numeric UTC offset');} if(body.remind_at){const d=new Date(body.remind_at);if(Number.isNaN(d.getTime())||!/(?:Z|[+-][0-9]{2}:[0-9]{2})$/i.test(body.remind_at))throw new Error('remind_at must include Z or a numeric UTC offset');body.remind_at=d.toISOString();} } else { method='DELETE'; } } return [{json:{master:m,agent:'reminders',provider:'supabase',restPath:path,restMethod:method,restBody:body}}];"
+      },
+      "id": "11000000-0000-4000-8000-000000000007",
+      "name": "Prepare reminder operation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -200,
+        -300
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.SUPABASE_URL+$json.restPath }}",
+        "method": "={{ $json.restMethod }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.SUPABASE_ANON_KEY }}"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": "={{ $json.restMethod !== 'GET' && $json.restMethod !== 'DELETE' }}",
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.restBody }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "outputPropertyName": "operationResponse"
+            }
+          }
+        }
+      },
+      "id": "11000000-0000-4000-8000-000000000008",
+      "name": "Supabase REST operation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        40,
+        -180
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_ME",
+          "name": "Supabase Service Role"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const m=$json.master; const p=m.payload; if(!m.approved) throw new Error('Task execution requires explicit backend approval'); const id=p.task_id??p.taskId; if(!id) throw new Error('task_id is required'); const patch={}; for(const k of ['title','description','priority','status','due_date']) if(p[k]!==undefined) patch[k]=p[k]; if(!Object.keys(patch).length) throw new Error('No supported task changes supplied'); if(patch.title!==undefined&&(!patch.title||patch.title.length>200)) throw new Error('Invalid task title'); if(patch.status!==undefined&&!['pending','in_progress','completed'].includes(patch.status)) throw new Error('Invalid task status'); if(patch.priority!==undefined&&!['low','medium','high'].includes(patch.priority)) throw new Error('Invalid priority'); return [{json:{master:m,agent:'task',provider:'supabase',restPath:'/rest/v1/tasks?id=eq.'+encodeURIComponent(id)+'&user_id=eq.'+encodeURIComponent(m.user_id),restMethod:'PATCH',restBody:patch}}];"
+      },
+      "id": "11000000-0000-4000-8000-000000000009",
+      "name": "Validate approved task operation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -200,
+        -40
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const m=$json.master,p=m.payload;let method='GET',url='https://gmail.googleapis.com/gmail/v1/users/me/',body={};const id=p.message_id??p.messageId??p.thread_id??p.threadId;const query=typeof p.query==='string'?p.query:'';if(m.action==='gmail_search'){url+='messages?q='+encodeURIComponent(query)+'&maxResults='+Math.min(Math.max(Number(p.max_results)||10,1),25);}else if(m.action==='gmail_read'){if(!id)throw new Error('message_id is required');url+='messages/'+encodeURIComponent(id)+'?format=full';}else if(m.action==='gmail_archive'||m.action==='gmail_mark_read'){if(id){url+='messages/'+encodeURIComponent(id)+'?format=minimal';}else{url+='messages?q='+encodeURIComponent(query)+'&maxResults=50';}}else if(m.action==='gmail_send'&&!m.approved){throw new Error('Sending email requires explicit backend approval');}else if(m.action==='gmail_send'&&p.draft_id){method='POST';url+='drafts/send';body={id:p.draft_id};}else{const to=p.to,subject=p.subject,text=p.body??p.message;if(typeof to!=='string'||typeof subject!=='string'||typeof text!=='string'||!to||!subject||!text)throw new Error('to, subject and body are required');const headers=['To: '+to,'Subject: '+subject.replace(/[\\r\\n]/g,' ')];if(p.in_reply_to)headers.push('In-Reply-To: '+String(p.in_reply_to).replace(/[\\r\\n]/g,' '));if(p.references)headers.push('References: '+String(p.references).replace(/[\\r\\n]/g,' '));headers.push('MIME-Version: 1.0','Content-Type: text/plain; charset=utf-8');const encoded=Buffer.from(headers.join('\\r\\n')+'\\r\\n\\r\\n'+text,'utf8').toString('base64url');if(m.action==='gmail_draft'||m.action==='gmail_reply'){method='POST';url+='drafts';body={message:{raw:encoded,...(p.thread_id?{threadId:p.thread_id}:{})}};}else{method='POST';url+='messages/send';body={raw:encoded,...(p.thread_id?{threadId:p.thread_id}:{})};}}return [{json:{master:m,agent:'gmail',provider:'gmail',apiUrl:url,apiMethod:method,apiBody:body,restMethod:method,labelMutation:['gmail_archive','gmail_mark_read'].includes(m.action)}}];"
+      },
+      "id": "11000000-0000-4000-8000-000000000010",
+      "name": "Prepare Gmail API operation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -200,
+        220
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "={{ $json.apiMethod }}",
+        "url": "={{ $json.apiUrl }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "oAuth2Api",
+        "sendBody": "={{ $json.apiMethod === 'POST' }}",
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.apiBody }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "outputPropertyName": "operationResponse"
+            }
+          }
+        }
+      },
+      "id": "11000000-0000-4000-8000-000000000011",
+      "name": "Gmail API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        40,
+        220
+      ],
+      "credentials": {
+        "oAuth2Api": {
+          "id": "REPLACE_ME",
+          "name": "Gmail OAuth2"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const m=$json.master,p=m.payload; if(!m.approved)throw new Error('Outbound messages require explicit backend approval'); const to=p.to;if(typeof to!=='string'||!/^\\+[1-9]\\d{7,14}$/.test(to))throw new Error('Recipient must be an E.164 phone number');const message=p.message;if(typeof message!=='string'||!message.trim()||message.length>1600)throw new Error('Message must contain 1-1600 characters'); return [{json:{master:m,agent:'communication',provider:'twilio',to:m.action==='whatsapp_send'?'whatsapp:'+to:to,message:message.trim()}}];"
+      },
+      "id": "11000000-0000-4000-8000-000000000012",
+      "name": "Validate approved message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -200,
+        480
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.twilio.com/2010-04-01/Accounts/'+$env.TWILIO_ACCOUNT_SID+'/Messages.json' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "To",
+              "value": "={{ $json.to }}"
+            },
+            {
+              "name": "From",
+              "value": "={{ $json.master.action === 'whatsapp_send' ? 'whatsapp:'+$env.TWILIO_WHATSAPP_FROM : $env.TWILIO_SMS_FROM }}"
+            },
+            {
+              "name": "Body",
+              "value": "={{ $json.message }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "outputPropertyName": "operationResponse"
+            }
+          }
+        }
+      },
+      "id": "11000000-0000-4000-8000-000000000013",
+      "name": "Twilio SMS or WhatsApp API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        40,
+        480
+      ],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "REPLACE_ME",
+          "name": "Twilio Account SID and Auth Token"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const m=$json.master; return [{json:{master:m,agent:'voice',provider:'disabled',status:'failed',error:'Outbound calls are disabled by design. No call was placed.'}}];"
+      },
+      "id": "11000000-0000-4000-8000-000000000014",
+      "name": "Keep phone calls disabled",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -200,
+        740
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const master=$json.master;if(!master)throw new Error('Execution context missing after agent operation');const response=$json.operationResponse??null;const statusCode=response?.statusCode;const opError=$json.error;const noRows=['PATCH','DELETE'].includes($json.restMethod)&&Array.isArray(response?.body)&&response.body.length===0;const missingResponse=!response||typeof statusCode!=='number';const failed=$json.status==='failed'||Boolean(opError)||noRows||missingResponse||(typeof statusCode==='number'&&statusCode>=400);const error=opError?.message??$json.error??(noRows?'No matching user-owned row was changed':missingResponse?'Agent API returned no HTTP response':response?.body?.message??(typeof statusCode==='number'&&statusCode>=400?'Agent API returned HTTP '+statusCode:null));const simplify=msg=>{const headers=msg.payload?.headers??[];const header=name=>headers.find(h=>String(h.name).toLowerCase()===name.toLowerCase())?.value??null;const chunks=[];const walk=part=>{if(part?.mimeType==='text/plain'&&part.body?.data){try{chunks.push(Buffer.from(part.body.data,'base64url').toString('utf8'));}catch{}}for(const child of part?.parts??[])walk(child);};walk(msg.payload);if(!chunks.length&&msg.payload?.body?.data){try{chunks.push(Buffer.from(msg.payload.body.data,'base64url').toString('utf8'));}catch{}}return {id:msg.id,threadId:msg.threadId,from:header('From'),to:header('To'),subject:header('Subject'),date:header('Date'),snippet:msg.snippet??'',body:chunks.join('\\n').slice(0,12000),labelIds:msg.labelIds??[]};};let result=failed?null:(response?.body??response??$json.result??null);if(!failed&&master.action==='gmail_search'&&Array.isArray(result?.messages))result={messages:result.messages.map(simplify)};else if(!failed&&master.action==='gmail_read'&&result?.payload)result=simplify(result);else if(!failed&&['gmail_archive','gmail_mark_read'].includes(master.action)&&result&&typeof result==='object')result={...result,operation:master.action,matchedCount:$json.matchedCount??null};return [{json:{master,agent:$json.agent??'unknown',provider:$json.provider??'n8n',status:failed?'failed':'success',result,error:failed?String(error??'Agent operation failed'):null}}];"
+      },
+      "id": "11000000-0000-4000-8000-000000000015",
+      "name": "Normalize branch outcome",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        320,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const master=$json.master;if(!master)throw new Error('Scheduled run context is missing');let path='/rest/v1/reminders?status=in.(pending,snoozed)&remind_at=lte.'+encodeURIComponent(new Date().toISOString())+'&select=*&order=remind_at.asc';if(master.source==='backend')path+='&user_id=eq.'+encodeURIComponent(master.user_id)+'&limit=1';return [{json:{master,restPath:path}}];"
+      },
+      "id": "11000000-0000-4000-8000-000000000027",
+      "name": "Prepare due reminder query",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -200,
+        1000
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.SUPABASE_URL+$json.restPath }}",
+        "method": "GET",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.SUPABASE_ANON_KEY }}"
+            }
+          ]
+        },
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "outputPropertyName": "operationResponse"
+            }
+          }
+        }
+      },
+      "id": "11000000-0000-4000-8000-000000000016",
+      "name": "Fetch due reminders",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -200,
+        1000
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_ME",
+          "name": "Supabase Service Role"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const first=$input.first().json;const response=first.operationResponse??{};const run=first.master;if(!run)throw new Error('Scheduled run context missing after Supabase query');if((response.statusCode??200)>=400)return [{json:{master:run,agent:'scheduled_notifications',provider:'supabase',status:'failed',error:'Due-reminder query failed: '+JSON.stringify(response.body??response).slice(0,1000),scheduledTerminal:true}}];const body=response.body??response;if(!Array.isArray(body))return [{json:{master:run,agent:'scheduled_notifications',provider:'supabase',status:'failed',error:'Supabase due-reminders query did not return a list',scheduledTerminal:true}}];const now=Date.now();const due=body.filter(r=>r.remind_at&&new Date(r.remind_at).getTime()<=now&&(!r.snoozed_until||new Date(r.snoozed_until).getTime()<=now));if(!due.length)return run.source==='backend'?[{json:{master:run,agent:'scheduled_notifications',provider:'supabase',status:'success',result:{processed:0},scheduledTerminal:true}}]:[];return due.map(r=>({json:{master:{...run,user_id:r.user_id,payload:{reminder_id:r.id}},agent:'scheduled_notifications',provider:'supabase',reminder:r,notification:{user_id:r.user_id,title:r.title,body:r.message??r.title,channel:'in_app',delivery_status:'delivered',idempotency_key:r.id+':'+new Date(r.remind_at).toISOString(),metadata:{reminder_id:r.id,occurrence_at:new Date(r.remind_at).toISOString(),timezone:r.timezone??'UTC'}}}}));"
+      },
+      "id": "11000000-0000-4000-8000-000000000017",
+      "name": "Fan out due reminder occurrences",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        40,
+        1000
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SUPABASE_URL+'/rest/v1/notifications?on_conflict=user_id,idempotency_key' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.SUPABASE_ANON_KEY }}"
+            },
+            {
+              "name": "Prefer",
+              "value": "resolution=ignore-duplicates,return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.notification }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "outputPropertyName": "operationResponse"
+            }
+          }
+        }
+      },
+      "id": "11000000-0000-4000-8000-000000000018",
+      "name": "Create notification idempotently",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        280,
+        1000
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_ME",
+          "name": "Supabase Service Role"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const j=$json,r=j.reminder,m=j.master;if(!r||!m)throw new Error('Reminder context missing');const response=j.operationResponse??{};if(typeof response.statusCode!=='number'||response.statusCode>=400)return [{json:{master:m,agent:'scheduled_notifications',provider:'supabase',status:'failed',error:'Notification insert failed: '+JSON.stringify(response.body??response).slice(0,1000),scheduledTerminal:true}}];let next=null;const rec=String(r.recurrence??'').trim().toLowerCase();if(rec){const d=new Date(r.remind_at);const now=Date.now();const advance=()=>{if(rec==='daily')d.setUTCDate(d.getUTCDate()+1);else if(rec==='weekly')d.setUTCDate(d.getUTCDate()+7);else if(rec==='weekdays'){do{d.setUTCDate(d.getUTCDate()+1);}while(d.getUTCDay()===0||d.getUTCDay()===6);}else if(rec==='monthly'){const day=d.getUTCDate();d.setUTCDate(1);d.setUTCMonth(d.getUTCMonth()+1);const last=new Date(Date.UTC(d.getUTCFullYear(),d.getUTCMonth()+1,0)).getUTCDate();d.setUTCDate(Math.min(day,last));}else throw new Error('Unsupported recurrence');};try{let steps=0;do{advance();if(++steps>1000)throw new Error('Recurrence catch-up limit exceeded');}while(d.getTime()<=now);}catch(e){return [{json:{master:m,agent:'scheduled_notifications',provider:'supabase',status:'failed',error:String(e.message??e),scheduledTerminal:true}}];}next=d.toISOString();}const body=next?{remind_at:next,status:'pending',last_delivered_at:new Date().toISOString(),snoozed_until:null}:{status:'completed',last_delivered_at:new Date().toISOString(),snoozed_until:null};return [{json:{master:m,agent:'scheduled_notifications',provider:'supabase',reminder:r,restPath:'/rest/v1/reminders?id=eq.'+encodeURIComponent(r.id)+'&user_id=eq.'+encodeURIComponent(r.user_id),restMethod:'PATCH',restBody:body}}];"
+      },
+      "id": "11000000-0000-4000-8000-000000000019",
+      "name": "Advance reminder recurrence",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        1000
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.SUPABASE_URL+$json.restPath }}",
+        "method": "={{ $json.restMethod }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.SUPABASE_ANON_KEY }}"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.restBody }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "outputPropertyName": "operationResponse"
+            }
+          }
+        }
+      },
+      "id": "11000000-0000-4000-8000-000000000020",
+      "name": "Update reminder delivery state",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        760,
+        1000
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_ME",
+          "name": "Supabase Service Role"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const m=$json.master;if(!m)throw new Error('Execution context missing');const response=$json.operationResponse??null;const statusCode=response?.statusCode;const missingResponse=(Boolean($json.notification)||Boolean($json.restPath))&&(!response||typeof statusCode!=='number');const failed=$json.status==='failed'||Boolean($json.error)||missingResponse||(typeof statusCode==='number'&&statusCode>=400);return [{json:{master:m,agent:$json.agent??'scheduled_notifications',provider:$json.provider??'supabase',status:failed?'failed':'success',result:failed?null:($json.result??{reminderId:$json.reminder?.id??m.payload?.reminder_id,notification:response?.body??null}),error:failed?String($json.error?.message??$json.error??(missingResponse?'Supabase operation returned no HTTP response':response?.body?.message??('Supabase returned HTTP '+statusCode))):null}}];"
+      },
+      "id": "11000000-0000-4000-8000-000000000021",
+      "name": "Normalize scheduled outcome",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        1000
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ Boolean($json.notification) && !$json.scheduledTerminal }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "11000000-0000-4000-8000-000000000028",
+      "name": "Due reminder notification required?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        160,
+        1120
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ Boolean($json.restPath) && !$json.scheduledTerminal }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "11000000-0000-4000-8000-000000000029",
+      "name": "Reminder update required?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        640,
+        1160
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ Boolean($json.master.user_id) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "11000000-0000-4000-8000-000000000030",
+      "name": "User-scoped execution log possible?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1120,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.SUPABASE_URL+'/rest/v1/agent_executions' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "={{ $env.SUPABASE_ANON_KEY }}"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=minimal"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { user_id: $json.master.user_id, agent_name: $json.agent, provider: $json.provider, status: $json.status, input_summary: $json.master.action, result_summary: $json.status === 'success' ? JSON.stringify($json.result).slice(0,2000) : null, error_message: $json.error, metadata: { execution_id: $json.master.executionId, automation_id: $json.master.automationId, source: $json.master.source } } }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "outputPropertyName": "logResponse"
+            }
+          }
+        }
+      },
+      "id": "11000000-0000-4000-8000-000000000022",
+      "name": "Central execution log",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1360,
+        360
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_ME",
+          "name": "Supabase Service Role"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.master.source === 'backend' && Boolean($json.master.executionId) && Boolean($json.master.callbackUrl) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "11000000-0000-4000-8000-000000000023",
+      "name": "Backend callback required?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1600,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.master.callbackUrl }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { executionId: $json.master.executionId, status: $json.status, result: $json.result, error: $json.error ?? undefined } }}",
+        "options": {}
+      },
+      "id": "11000000-0000-4000-8000-000000000024",
+      "name": "Report final result to backend",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1840,
+        260
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_ME",
+          "name": "Agent callback secret"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "jsCode": "const m=$json.master;if(!m)throw new Error('Execution context missing after execution-log failure');return [{json:{master:m,status:'failed',result:null,error:'Could not persist centralized agent execution log; result is not reported as success.'}}];"
+      },
+      "id": "11000000-0000-4000-8000-000000000025",
+      "name": "Handle execution log failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1600,
+        620
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.master.callbackUrl }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { executionId: $json.master.executionId, status: 'failed', error: $json.error } }}",
+        "options": {}
+      },
+      "id": "11000000-0000-4000-8000-000000000026",
+      "name": "Report logging failure to backend",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1840,
+        620
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_ME",
+          "name": "Agent callback secret"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{$json.master.action === 'gmail_search' && $json.operationResponse?.statusCode < 400 && Array.isArray($json.operationResponse?.body?.messages)}}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "11000000-0000-4000-8000-000000000034",
+      "name": "Gmail search details required?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        280,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const j=$json,m=j.master;const messages=j.operationResponse?.body?.messages??[];if(!messages.length)return [{json:{...j,operationResponse:{statusCode:200,body:{messages:[]}},noSearchResults:true}}];return messages.slice(0,Math.min(Number(m.payload.max_results)||10,25)).map(message=>({json:{master:m,agent:'gmail',provider:'gmail',apiUrl:'https://gmail.googleapis.com/gmail/v1/users/me/messages/'+encodeURIComponent(message.id)+'?format=full'}}));"
+      },
+      "id": "11000000-0000-4000-8000-000000000035",
+      "name": "Expand Gmail search results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{$json.noSearchResults !== true}}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "11000000-0000-4000-8000-000000000036",
+      "name": "Gmail search has messages?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        740,
+        360
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.apiUrl }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "oAuth2Api",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "outputPropertyName": "operationResponse"
+            }
+          }
+        }
+      },
+      "id": "11000000-0000-4000-8000-000000000037",
+      "name": "Read Gmail search result",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        300
+      ],
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "oAuth2Api": {
+          "id": "REPLACE_ME",
+          "name": "Gmail OAuth2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items=$input.all();const first=items[0]?.json;if(!first)throw new Error('Gmail search returned no workflow items');const messages=items.map(item=>item.json.operationResponse?.body).filter(Boolean);const failed=items.find(item=>!item.json.operationResponse||item.json.operationResponse.statusCode>=400);return [{json:{master:first.master,agent:'gmail',provider:'gmail',restMethod:'GET',operationResponse:failed?failed.json.operationResponse:{statusCode:200,body:{messages}}}}];"
+      },
+      "id": "11000000-0000-4000-8000-000000000038",
+      "name": "Collect Gmail search results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1180,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{$json.master.action === 'gmail_archive' || $json.master.action === 'gmail_mark_read'}}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "11000000-0000-4000-8000-000000000039",
+      "name": "Gmail label update required?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        520,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const j=$json,m=j.master,response=j.operationResponse??{};const body=response.body??{};if(response.statusCode>=400)return [{json:j}];const ids=m.payload.message_id||m.payload.messageId?[m.payload.message_id??m.payload.messageId]:(body.messages??[]).map(item=>item.id).filter(Boolean).slice(0,50);if(!ids.length)return [{json:{...j,restMethod:'PATCH',matchedCount:0,operationResponse:{statusCode:200,body:{modifiedCount:0}},skipLabelUpdate:true}}];const removeLabelIds=m.action==='gmail_archive'?['INBOX']:['UNREAD'];return [{json:{master:m,agent:'gmail',provider:'gmail',restMethod:'PATCH',matchedCount:ids.length,apiUrl:'https://gmail.googleapis.com/gmail/v1/users/me/messages/batchModify',apiMethod:'POST',apiBody:{ids,removeLabelIds},skipLabelUpdate:false}}];"
+      },
+      "id": "11000000-0000-4000-8000-000000000040",
+      "name": "Prepare Gmail label update",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        760,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{$json.skipLabelUpdate !== true && !$json.operationResponse}}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "11000000-0000-4000-8000-000000000041",
+      "name": "Gmail labels need updating?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        980,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.apiUrl }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "oAuth2Api",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.apiBody }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "outputPropertyName": "operationResponse"
+            }
+          }
+        }
+      },
+      "id": "11000000-0000-4000-8000-000000000042",
+      "name": "Update Gmail labels",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        520
+      ],
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "oAuth2Api": {
+          "id": "REPLACE_ME",
+          "name": "Gmail OAuth2"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Backend Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate and route request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate and route request": {
+      "main": [
+        [
+          {
+            "node": "Sensitive action needs approval claim?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sensitive action needs approval claim?": {
+      "main": [
+        [
+          {
+            "node": "Claim approved action once",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Accept backend request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim approved action once": {
+      "main": [
+        [
+          {
+            "node": "Verify approval payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify approval payload": {
+      "main": [
+        [
+          {
+            "node": "Accept backend request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Accept backend request": {
+      "main": [
+        [
+          {
+            "node": "AI Action Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scheduled reminder poll": {
+      "main": [
+        [
+          {
+            "node": "Build scheduled run context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build scheduled run context": {
+      "main": [
+        [
+          {
+            "node": "AI Action Switch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Action Switch": {
+      "main": [
+        [
+          {
+            "node": "Prepare reminder operation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare due reminder query",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Validate approved task operation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Gmail API operation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Validate approved message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Keep phone calls disabled",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare reminder operation": {
+      "main": [
+        [
+          {
+            "node": "Supabase REST operation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize branch outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supabase REST operation": {
+      "main": [
+        [
+          {
+            "node": "Normalize branch outcome",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize branch outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate approved task operation": {
+      "main": [
+        [
+          {
+            "node": "Supabase REST operation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize branch outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Gmail API operation": {
+      "main": [
+        [
+          {
+            "node": "Gmail API",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize branch outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail API": {
+      "main": [
+        [
+          {
+            "node": "Gmail search details required?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize branch outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate approved message": {
+      "main": [
+        [
+          {
+            "node": "Twilio SMS or WhatsApp API",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize branch outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Twilio SMS or WhatsApp API": {
+      "main": [
+        [
+          {
+            "node": "Normalize branch outcome",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize branch outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep phone calls disabled": {
+      "main": [
+        [
+          {
+            "node": "Normalize branch outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare due reminder query": {
+      "main": [
+        [
+          {
+            "node": "Fetch due reminders",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize scheduled outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch due reminders": {
+      "main": [
+        [
+          {
+            "node": "Fan out due reminder occurrences",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize scheduled outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fan out due reminder occurrences": {
+      "main": [
+        [
+          {
+            "node": "Due reminder notification required?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize scheduled outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Due reminder notification required?": {
+      "main": [
+        [
+          {
+            "node": "Create notification idempotently",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize scheduled outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create notification idempotently": {
+      "main": [
+        [
+          {
+            "node": "Advance reminder recurrence",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize scheduled outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Advance reminder recurrence": {
+      "main": [
+        [
+          {
+            "node": "Reminder update required?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize scheduled outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reminder update required?": {
+      "main": [
+        [
+          {
+            "node": "Update reminder delivery state",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize scheduled outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update reminder delivery state": {
+      "main": [
+        [
+          {
+            "node": "Normalize scheduled outcome",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize scheduled outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize scheduled outcome": {
+      "main": [
+        [
+          {
+            "node": "User-scoped execution log possible?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize branch outcome": {
+      "main": [
+        [
+          {
+            "node": "User-scoped execution log possible?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "User-scoped execution log possible?": {
+      "main": [
+        [
+          {
+            "node": "Central execution log",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Central execution log": {
+      "main": [
+        [
+          {
+            "node": "Backend callback required?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle execution log failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Backend callback required?": {
+      "main": [
+        [
+          {
+            "node": "Report final result to backend",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Handle execution log failure": {
+      "main": [
+        [
+          {
+            "node": "Report logging failure to backend",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail search details required?": {
+      "main": [
+        [
+          {
+            "node": "Expand Gmail search results",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Gmail label update required?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Expand Gmail search results": {
+      "main": [
+        [
+          {
+            "node": "Gmail search has messages?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail search has messages?": {
+      "main": [
+        [
+          {
+            "node": "Read Gmail search result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize branch outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Gmail search result": {
+      "main": [
+        [
+          {
+            "node": "Collect Gmail search results",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Collect Gmail search results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect Gmail search results": {
+      "main": [
+        [
+          {
+            "node": "Normalize branch outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail label update required?": {
+      "main": [
+        [
+          {
+            "node": "Prepare Gmail label update",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize branch outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Gmail label update": {
+      "main": [
+        [
+          {
+            "node": "Gmail labels need updating?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gmail labels need updating?": {
+      "main": [
+        [
+          {
+            "node": "Update Gmail labels",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize branch outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Gmail labels": {
+      "main": [
+        [
+          {
+            "node": "Normalize branch outcome",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Normalize branch outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "UTC"
+  }
+}

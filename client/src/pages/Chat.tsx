@@ -13,6 +13,7 @@ function ActionSlip({ message, onApprove, onReject, busy }: { message: Message; 
   const m = message.metadata;
   if (!m.action) return null;
   const status = m.action_status;
+  const gmailParams = m.action.type === "gmail_operation" ? m.action.params : null;
   return (
     <div className="mt-3 rounded-lg border-2 border-dashed border-accent/60 bg-accent-soft/50 p-4">
       <div className="flex items-center justify-between gap-2">
@@ -20,6 +21,19 @@ function ActionSlip({ message, onApprove, onReject, busy }: { message: Message; 
         {status && status !== "proposed" && <Badge tone={STATUS_TONE[status]}>{status}</Badge>}
       </div>
       <p className="mt-1 text-sm">{m.action_label ?? m.action.type}</p>
+      {gmailParams?.operation === "send" && (
+        <div className="mt-2 rounded-md bg-bg p-3 text-xs">
+          {typeof gmailParams.draft_id === "string" ? (
+            <p>Saved draft ID: {gmailParams.draft_id}</p>
+          ) : (
+            <>
+              <p><span className="font-semibold">To:</span> {String(gmailParams.to ?? "")}</p>
+              <p className="mt-1"><span className="font-semibold">Subject:</span> {String(gmailParams.subject ?? "")}</p>
+              <p className="mt-2 whitespace-pre-wrap">{String(gmailParams.body ?? "")}</p>
+            </>
+          )}
+        </div>
+      )}
       {m.plan && m.plan.length > 0 && (
         <ol className="mt-2 list-decimal space-y-0.5 pl-5 text-sm text-muted">{m.plan.map((s, i) => <li key={i}>{s}</li>)}</ol>
       )}
@@ -32,6 +46,38 @@ function ActionSlip({ message, onApprove, onReject, busy }: { message: Message; 
       )}
     </div>
   );
+}
+
+function GmailResult({ value }: { value: unknown }) {
+  if (!value || typeof value !== "object") return null;
+  const result = value as { messages?: unknown[]; id?: string; matchedCount?: number; operation?: string };
+  const messages = Array.isArray(result.messages) ? result.messages : [];
+  if (messages.length > 0) {
+    return (
+      <div className="mt-3 space-y-2">
+        {messages.map((item, index) => {
+          if (!item || typeof item !== "object") return null;
+          const email = item as Record<string, unknown>;
+          return (
+            <details key={String(email.id ?? index)} className="rounded-md border border-line bg-surface p-3">
+              <summary className="cursor-pointer">
+                <span className="font-semibold">{String(email.subject ?? "(no subject)")}</span>
+                <span className="block text-xs text-muted">{String(email.from ?? "Unknown sender")} · {String(email.date ?? "")}</span>
+              </summary>
+              <p className="mt-2 text-xs text-muted">{String(email.snippet ?? "")}</p>
+              {typeof email.body === "string" && email.body && <p className="mt-2 whitespace-pre-wrap text-xs">{email.body}</p>}
+              <p className="mt-2 break-all text-[10px] text-muted">Message ID: {String(email.id ?? "")}</p>
+            </details>
+          );
+        })}
+      </div>
+    );
+  }
+  if (typeof result.id === "string") return <p className="mt-2 text-xs text-muted">Gmail draft saved · Draft ID: {result.id}</p>;
+  if (result.operation && typeof result.matchedCount === "number") {
+    return <p className="mt-2 text-xs text-muted">{result.operation === "gmail_archive" ? "Archived" : "Marked as read"} {result.matchedCount} email(s).</p>;
+  }
+  return null;
 }
 
 export default function Chat() {
@@ -126,7 +172,10 @@ export default function Chat() {
               <div className={cx("max-w-[85%] rounded-lg px-4 py-2.5 text-sm", m.role === "user" ? "bg-accent text-accent-ink" : "border border-line bg-bg")}>
                 <p className="whitespace-pre-wrap">{m.content}</p>
                 {m.role === "assistant" && (
-                  <ActionSlip message={m} busy={busyAction === m.id} onApprove={() => void decide(m, true)} onReject={() => void decide(m, false)} />
+                  <>
+                    <GmailResult value={m.metadata.gmail_result} />
+                    <ActionSlip message={m} busy={busyAction === m.id} onApprove={() => void decide(m, true)} onReject={() => void decide(m, false)} />
+                  </>
                 )}
               </div>
             </div>

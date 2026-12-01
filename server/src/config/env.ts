@@ -30,9 +30,8 @@ const envSchema = z.object({
   N8N_BASE_URL: optional,
   N8N_WEBHOOK_SECRET: optional,
   N8N_CALLBACK_SECRET: optional,
+  N8N_GMAIL_OWNER_USER_ID: optional,
 
-  GOOGLE_CLIENT_ID: optional,
-  GOOGLE_CLIENT_SECRET: optional,
 });
 
 const parsed = envSchema.safeParse(process.env);

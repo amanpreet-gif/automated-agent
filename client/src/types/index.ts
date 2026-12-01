@@ -14,8 +14,9 @@ export interface Conversation { id: string; title: string; created_at: string; u
 export type ActionStatus = "proposed" | "executing" | "executed" | "failed" | "rejected" | null;
 export interface MessageMetadata {
   intent?: string; application?: string; plan?: string[]; requires_workflow?: boolean;
-  action?: { type: "create_task" | "trigger_automation"; params: Record<string, unknown> } | null;
+  action?: { type: "create_task" | "trigger_automation" | "gmail_operation"; params: Record<string, unknown> } | null;
   action_label?: string; action_status?: ActionStatus; action_error?: string; kind?: string;
+  gmail_result?: unknown;
 }
 export interface Message {
   id: string; conversation_id: string; role: "user" | "assistant" | "system";
@@ -39,7 +40,8 @@ export interface AutomationInput {
 export type ConnectionStatus = "connected" | "disconnected" | "pending" | "error";
 export interface Integration {
   provider: string; name: string; description: string;
-  connection_status: ConnectionStatus; metadata: { message?: string; checkedAt?: string };
+  connection_status: ConnectionStatus;
+  metadata: { message?: string; checkedAt?: string; connectedAt?: string; email?: string; scopes?: string[] };
 }
 
 export interface ActivityLog {

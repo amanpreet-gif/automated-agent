@@ -1,14 +1,16 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { env } from "../../config/env";
-import type { IntegrationRow } from "../../types/domain";
+import type { Automation, IntegrationRow } from "../../types/domain";
 import { unwrap } from "../../utils/http";
 import { logActivity } from "../activity.service";
+import { executeAutomation, waitForAutomationResult } from "../automation/automation.service";
 import { isN8nConfigured, pingN8n } from "../automation/n8n.service";
 
 export const PROVIDERS = ["gmail", "google_calendar", "n8n", "groq", "claude", "gemini", "whatsapp", "sms", "twilio", "voice"] as const;
 export type Provider = (typeof PROVIDERS)[number];
 export const providerSchema = z.enum(PROVIDERS);
+export const isGmailOwner = (userId: string) => Boolean(env.N8N_GMAIL_OWNER_USER_ID && userId === env.N8N_GMAIL_OWNER_USER_ID);
 
 const CATALOG: Record<Provider, { name: string; description: string }> = {
   gmail: { name: "Gmail", description: "n8n Gmail OAuth2 workflow for email intelligence and approved sending." },
@@ -79,24 +81,72 @@ async function check(provider: Provider, body: { browserSupport?: boolean }): Pr
         ? { status: "connected", metadata: { message: "This browser supports speech recognition or recording.", engine: "browser", checkedAt: now } }
         : { status: "disconnected", metadata: { message: "This browser reports no speech support. Try Chrome or Edge.", checkedAt: now } };
     case "gmail":
-    case "google_calendar": {
-      const missing = [!env.GOOGLE_CLIENT_ID && "GOOGLE_CLIENT_ID", !env.GOOGLE_CLIENT_SECRET && "GOOGLE_CLIENT_SECRET"].filter(Boolean);
-      return {
-        status: "pending",
-        metadata: {
-          message: missing.length
-            ? `Needs ${missing.join(" and ")} in server/.env. The Google sign-in flow is not built yet, so this stays pending.`
-            : "Credentials found, but the Google sign-in flow is not built yet, so this stays pending.",
-          checkedAt: now,
-        },
-      };
-    }
+      return { status: "pending", metadata: { message: "Set N8N_GMAIL_OWNER_USER_ID, assign an active master-ai-automation workflow to that account, and configure its Gmail OAuth2 credential in n8n before testing.", checkedAt: now } };
+    case "google_calendar":
+      return { status: "pending", metadata: { message: "Google Calendar operations are not currently wired to the master workflow.", checkedAt: now } };
   }
 }
 
 export const connectBodySchema = z.object({ browserSupport: z.boolean().optional() }).default({});
 
 export async function connectIntegration(db: SupabaseClient, userId: string, provider: Provider, body: z.infer<typeof connectBodySchema>) {
+  if (provider === "gmail") {
+    const now = new Date().toISOString();
+    let outcome: Outcome;
+    try {
+      const automation = isGmailOwner(userId)
+        ? unwrap<Automation | null>(
+        await db.from("automations").select("*")
+          .eq("user_id", userId).eq("status", "active")
+          .eq("webhook_reference", "master-ai-automation").maybeSingle(),
+        )
+        : null;
+      if (!env.N8N_GMAIL_OWNER_USER_ID) {
+        outcome = { status: "pending", metadata: { message: "Set N8N_GMAIL_OWNER_USER_ID to the Supabase Auth UUID of the account allowed to use the shared n8n Gmail credential.", checkedAt: now } };
+      } else if (!isGmailOwner(userId)) {
+        outcome = { status: "disconnected", metadata: { message: "The n8n Gmail credential is assigned to a different app account.", checkedAt: now } };
+      } else if (!automation) {
+        outcome = { status: "pending", metadata: { message: "Create or enable an automation using the master-ai-automation webhook path, then test again.", checkedAt: now } };
+      } else {
+        const run = await executeAutomation(db, userId, automation.id, {
+          action: "gmail_search",
+          query: "newer_than:1d",
+          max_results: 1,
+        });
+        const completed = run.execution_status === "running"
+          ? await waitForAutomationResult(db, run.id)
+          : run;
+        outcome = completed.execution_status === "success"
+          ? { status: "connected", metadata: { message: "Gmail OAuth credential in n8n successfully accessed the connected inbox.", checkedAt: new Date().toISOString() } }
+          : {
+            status: completed.execution_status === "running" ? "pending" : "error",
+            metadata: {
+              message: completed.execution_status === "running"
+                ? "Gmail connection check is still processing. Try again shortly."
+                : completed.error_message ?? "The n8n Gmail request failed. Check the Gmail OAuth2 credential and workflow execution.",
+              checkedAt: new Date().toISOString(),
+            },
+          };
+      }
+    } catch (error) {
+      outcome = {
+        status: "error",
+        metadata: {
+          message: error instanceof Error ? error.message : "The Gmail connection check failed.",
+          checkedAt: now,
+        },
+      };
+    }
+
+    const row = unwrap<IntegrationRow>(
+      await db.from("integrations")
+        .upsert({ user_id: userId, provider, connection_status: outcome.status, metadata: outcome.metadata }, { onConflict: "user_id,provider" })
+        .select().single(),
+    );
+    await logActivity(db, userId, "integration_checked", `Gmail: ${outcome.status}`, outcome.status === "error" ? "error" : "success");
+    return row;
+  }
+
   const outcome = await check(provider, body);
   const row = unwrap<IntegrationRow>(
     await db.from("integrations")
@@ -121,4 +171,3 @@ export async function connectedProviders(db: SupabaseClient): Promise<string[]> 
   const rows = unwrap<IntegrationRow[]>(await db.from("integrations").select("provider,connection_status"));
   return rows.filter((r) => r.connection_status === "connected").map((r) => r.provider);
 }
-

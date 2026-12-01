@@ -35,8 +35,8 @@ export const listAutomationLogs = (id: string) => api<AutomationLog[]>(`/automat
 // Integrations
 export const listIntegrations = () => api<Integration[]>("/integrations");
 export const connectIntegration = (provider: string, browserSupport?: boolean) =>
-  api<unknown>(`/integrations/${provider}/connect`, { method: "POST", body: { browserSupport } });
-export const disconnectIntegration = (provider: string) => api<unknown>(`/integrations/${provider}/disconnect`, { method: "POST" });
+  api<Integration>(`/integrations/${provider}/connect`, { method: "POST", body: { browserSupport } });
+export const disconnectIntegration = (provider: string) => api<Integration>(`/integrations/${provider}/disconnect`, { method: "POST" });
 
 // Activity, profile, voice
 export const listActivity = (status?: string) => api<ActivityLog[]>(`/activity${status ? `?status=${status}` : ""}`);

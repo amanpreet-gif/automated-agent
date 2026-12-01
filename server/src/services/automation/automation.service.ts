@@ -19,6 +19,7 @@ export const updateAutomationSchema = createAutomationSchema.partial();
 export const executeSchema = z.object({ input: z.record(z.unknown()).optional() }).default({});
 
 const DUPLICATE_WINDOW_MS = 60_000;
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export async function createAutomation(db: SupabaseClient, userId: string, input: z.infer<typeof createAutomationSchema>) {
   const row = unwrap<Automation>(await db.from("automations").insert({ ...input, user_id: userId }).select().single());
@@ -52,7 +53,10 @@ export async function listLogs(db: SupabaseClient, automationId: string) {
 
 async function finishLog(db: SupabaseClient, logId: string, patch: Partial<AutomationLog>) {
   const { error } = await db.from("automation_logs").update(patch).eq("id", logId);
-  if (error) console.error("[automation_logs]", error.message);
+  if (error) {
+    console.error("[automation_logs]", error.message);
+    throw new HttpError(500, "Could not update the automation execution record", "AUTOMATION_LOG_UPDATE_FAILED");
+  }
 }
 
 /**
@@ -113,6 +117,22 @@ export async function executeAutomation(
     await finishLog(db, log.id, { execution_status: "failed", error_message: message });
     await logActivity(db, userId, "automation_result", `"${automation.name}" failed: ${message}`, "error");
     throw err;
+  }
+}
+
+export async function waitForAutomationResult(
+  db: SupabaseClient,
+  logId: string,
+  timeoutMs = 25_000,
+): Promise<AutomationLog> {
+  const deadline = Date.now() + timeoutMs;
+  while (true) {
+    const log = unwrap<AutomationLog | null>(
+      await db.from("automation_logs").select("*").eq("id", logId).maybeSingle(),
+    );
+    if (!log) throw new HttpError(404, "Automation execution not found");
+    if (log.execution_status !== "running" || Date.now() >= deadline) return log;
+    await sleep(Math.min(500, Math.max(0, deadline - Date.now())));
   }
 }
 
