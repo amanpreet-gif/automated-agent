@@ -1,0 +1,74 @@
+{
+  "name": "Agent - Scheduled notification",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "scheduled-notification",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "b2000000-0000-4000-8000-000000000001",
+      "name": "Run now (webhook)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "scheduled-notification",
+      "credentials": { "httpHeaderAuth": { "id": "REPLACE_ME", "name": "Agent webhook secret" } }
+    },
+    {
+      "parameters": {
+        "rule": { "interval": [{ "field": "days", "daysInterval": 1, "triggerAtHour": 9 }] }
+      },
+      "id": "b2000000-0000-4000-8000-000000000002",
+      "name": "Every day at 9:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 240]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { status: 'success', message: 'Daily notification built. Replace the next node with Email/Slack/Telegram to actually deliver it.', at: new Date().toISOString() } }];"
+      },
+      "id": "b2000000-0000-4000-8000-000000000003",
+      "name": "Build notification (webhook path)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [240, 0]
+    },
+    {
+      "parameters": { "respondWith": "firstIncomingItem", "options": {} },
+      "id": "b2000000-0000-4000-8000-000000000004",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [480, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { status: 'success', message: 'Scheduled notification built.', at: new Date().toISOString() } }];"
+      },
+      "id": "b2000000-0000-4000-8000-000000000005",
+      "name": "Build notification (schedule path)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [240, 240]
+    },
+    {
+      "parameters": {},
+      "id": "b2000000-0000-4000-8000-000000000006",
+      "name": "Delivery goes here",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [480, 240]
+    }
+  ],
+  "connections": {
+    "Run now (webhook)": { "main": [[{ "node": "Build notification (webhook path)", "type": "main", "index": 0 }]] },
+    "Build notification (webhook path)": { "main": [[{ "node": "Respond to Webhook", "type": "main", "index": 0 }]] },
+    "Every day at 9:00": { "main": [[{ "node": "Build notification (schedule path)", "type": "main", "index": 0 }]] },
+    "Build notification (schedule path)": { "main": [[{ "node": "Delivery goes here", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" }
+}

@@ -1,0 +1,44 @@
+{
+  "name": "Agent - Task reminder",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "task-reminder",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-000000000001",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "task-reminder",
+      "credentials": { "httpHeaderAuth": { "id": "REPLACE_ME", "name": "Agent webhook secret" } }
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || {};\nconst payload = body.payload || {};\nconst title = payload.title || 'your task';\nreturn [{ json: {\n  status: 'success',\n  message: `Reminder: ${title}`,\n  executionId: body.executionId,\n  processedAt: new Date().toISOString()\n} }];"
+      },
+      "id": "a1000000-0000-4000-8000-000000000002",
+      "name": "Build reminder",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [240, 0]
+    },
+    {
+      "parameters": { "respondWith": "firstIncomingItem", "options": {} },
+      "id": "a1000000-0000-4000-8000-000000000003",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [480, 0]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Build reminder", "type": "main", "index": 0 }]] },
+    "Build reminder": { "main": [[{ "node": "Respond to Webhook", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" }
+}

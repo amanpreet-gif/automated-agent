@@ -1,0 +1,67 @@
+{
+  "name": "Agent - AI-approved task execution",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ai-approved-task",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "c3000000-0000-4000-8000-000000000001",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "ai-approved-task",
+      "credentials": { "httpHeaderAuth": { "id": "REPLACE_ME", "name": "Agent webhook secret" } }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: 'accepted' } }}",
+        "options": {}
+      },
+      "id": "c3000000-0000-4000-8000-000000000002",
+      "name": "Accept immediately",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [240, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $('Webhook').first().json.body || {};\n// Put the real multi-step work here (call APIs, send messages, ...).\nreturn [{ json: {\n  executionId: body.executionId,\n  callbackUrl: body.callbackUrl,\n  status: 'success',\n  result: { handled: body.automationName, input: body.payload || {} }\n} }];"
+      },
+      "id": "c3000000-0000-4000-8000-000000000003",
+      "name": "Do the work",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.callbackUrl }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { executionId: $json.executionId, status: $json.status, result: $json.result } }}",
+        "options": {}
+      },
+      "id": "c3000000-0000-4000-8000-000000000004",
+      "name": "Report result to backend",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [720, 0],
+      "credentials": { "httpHeaderAuth": { "id": "REPLACE_ME", "name": "Agent callback secret" } }
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Accept immediately", "type": "main", "index": 0 }]] },
+    "Accept immediately": { "main": [[{ "node": "Do the work", "type": "main", "index": 0 }]] },
+    "Do the work": { "main": [[{ "node": "Report result to backend", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" }
+}
