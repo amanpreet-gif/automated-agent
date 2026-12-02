@@ -48,7 +48,7 @@ export async function handleChat(db: SupabaseClient, user: User, input: z.infer<
   const [history, tasks, automations, connected, profile] = await Promise.all([
     db.from("messages").select("role,content,metadata").eq("conversation_id", conversationId).in("role", ["user", "assistant"]).order("created_at", { ascending: false }).limit(12),
     db.from("tasks").select("id,title,priority,status,due_date").neq("status", "completed").order("created_at", { ascending: false }).limit(25),
-    db.from("automations").select("id,name,description").eq("status", "active"),
+    db.from("automations").select("id,name,description,webhook_reference").eq("status", "active"),
     connectedProviders(db),
     db.from("profiles").select("full_name").eq("id", user.id).maybeSingle(),
   ]);
