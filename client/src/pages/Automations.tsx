@@ -7,6 +7,65 @@ import type { Automation, AutomationLog } from "../types";
 import { formatDateTime } from "../utils/format";
 
 const LOG_TONE = { success: "ok", failed: "danger", running: "warn" } as const;
+const MASTER_ACTIONS = [
+  "create_reminder", "update_reminder", "delete_reminder", "process_scheduled_reminders",
+  "execute_approved_task", "gmail_search", "gmail_read", "gmail_draft", "gmail_reply",
+  "gmail_send", "gmail_archive", "gmail_mark_read", "whatsapp_send", "sms_send", "call_request",
+] as const;
+
+function MasterActionForm({ disabled, loading, onRun }: {
+  disabled: boolean;
+  loading: boolean;
+  onRun: (input: Record<string, unknown>) => void;
+}) {
+  const [action, setAction] = useState<(typeof MASTER_ACTIONS)[number] | "">("");
+  const [parameters, setParameters] = useState("{}");
+  const [error, setError] = useState<string | null>(null);
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(parameters);
+    } catch {
+      setError("Parameters must be valid JSON.");
+      return;
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      setError("Parameters must be a JSON object.");
+      return;
+    }
+    if (!action) {
+      setError("Choose an action before running this automation.");
+      return;
+    }
+    onRun({ ...(parsed as Record<string, unknown>), action });
+  }
+
+  return (
+    <form onSubmit={submit} className="space-y-3 border-t border-line px-5 py-4">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Action">
+          <select className={inputClass} value={action} onChange={(e) => setAction(e.target.value as typeof action)} required>
+            <option value="">Choose an action…</option>
+            {MASTER_ACTIONS.map((item) => <option key={item} value={item}>{item}</option>)}
+          </select>
+        </Field>
+        <Field label="Action parameters (JSON)" hint='For Gmail search: {"query":"newer_than:1d","max_results":1}. Leave as {} only for actions that need no parameters.'>
+          <textarea className={inputClass} rows={3} value={parameters} onChange={(e) => setParameters(e.target.value)} />
+        </Field>
+      </div>
+      {error && <ErrorNote message={error} />}
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs text-muted">Approval-required actions still need valid approval through the workflow.</p>
+        <Button type="submit" loading={loading} disabled={disabled || !action}>
+          <Play className="size-4" /> Run action
+        </Button>
+      </div>
+    </form>
+  );
+}
 
 function AutomationForm({ item, onSaved, onClose }: { item: Automation | null; onSaved: () => void; onClose: () => void }) {
   const [name, setName] = useState(item?.name ?? "");
@@ -77,9 +136,9 @@ export default function Automations() {
   const [rowError, setRowError] = useState<Record<string, string>>({});
   const [refreshKey, setRefreshKey] = useState(0);
 
-  async function run(a: Automation) {
+  async function run(a: Automation, input?: Record<string, unknown>) {
     setRunning(a.id); setRowError((e) => ({ ...e, [a.id]: "" }));
-    try { await executeAutomation(a.id); }
+    try { await executeAutomation(a.id, input); }
     catch (e) { setRowError((x) => ({ ...x, [a.id]: e instanceof Error ? e.message : "Run failed" })); }
     finally { setRunning(null); setRefreshKey((k) => k + 1); reload(); }
   }
@@ -111,14 +170,19 @@ export default function Automations() {
                     <p className="mt-1 text-xs text-muted">Webhook: {a.webhook_reference ?? "not set"}</p>
                   </div>
                   <Button variant="secondary" onClick={() => void toggle(a)}>{a.status === "active" ? "Disable" : "Enable"}</Button>
-                  <Button onClick={() => void run(a)} loading={running === a.id}
-                    disabled={a.status !== "active" || a.webhook_reference === "master-ai-automation"}>
-                    <Play className="size-4" /> {a.webhook_reference === "master-ai-automation" ? "Action required" : "Run now"}
-                  </Button>
+                  {a.webhook_reference !== "master-ai-automation" && (
+                    <Button onClick={() => void run(a)} loading={running === a.id} disabled={a.status !== "active"}>
+                      <Play className="size-4" /> Run now
+                    </Button>
+                  )}
                   <button aria-label={`Edit ${a.name}`} onClick={() => setEditing(a)} className="rounded-md p-2 text-muted hover:bg-accent-soft"><Pencil className="size-4" /></button>
                 </div>
                 {a.webhook_reference === "master-ai-automation" && (
-                  <p className="px-5 pb-4 text-xs text-muted">This workflow needs an action and its parameters. Start Gmail checks in Integrations or request an action through the Assistant.</p>
+                  <MasterActionForm
+                    disabled={a.status !== "active"}
+                    loading={running === a.id}
+                    onRun={(input) => void run(a, input)}
+                  />
                 )}
                 {rowError[a.id] && <div className="px-5 pb-4"><ErrorNote message={rowError[a.id]} /></div>}
                 <button onClick={() => setExpanded(expanded === a.id ? null : a.id)} aria-expanded={expanded === a.id}

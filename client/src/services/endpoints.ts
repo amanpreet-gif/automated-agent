@@ -29,7 +29,8 @@ export const rejectAction = (messageId: string) => api<Message>(`/ai/actions/${m
 export const listAutomations = () => api<Automation[]>("/automations");
 export const createAutomation = (input: AutomationInput) => api<Automation>("/automations", { method: "POST", body: input });
 export const updateAutomation = (id: string, patch: Partial<AutomationInput>) => api<Automation>(`/automations/${id}`, { method: "PATCH", body: patch });
-export const executeAutomation = (id: string) => api<AutomationLog>(`/automations/${id}/execute`, { method: "POST", body: {} });
+export const executeAutomation = (id: string, input: Record<string, unknown> = {}) =>
+  api<AutomationLog>(`/automations/${id}/execute`, { method: "POST", body: { input } });
 export const listAutomationLogs = (id: string) => api<AutomationLog[]>(`/automations/${id}/logs`);
 
 // Integrations
