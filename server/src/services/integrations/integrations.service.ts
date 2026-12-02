@@ -11,6 +11,11 @@ export const PROVIDERS = ["gmail", "google_calendar", "n8n", "groq", "claude", "
 export type Provider = (typeof PROVIDERS)[number];
 export const providerSchema = z.enum(PROVIDERS);
 export const isGmailOwner = (userId: string) => Boolean(env.N8N_GMAIL_OWNER_USER_ID && userId === env.N8N_GMAIL_OWNER_USER_ID);
+export const GMAIL_CONNECTION_TEST_INPUT = {
+  action: "gmail_search",
+  query: "newer_than:1d",
+  max_results: 1,
+};
 
 const CATALOG: Record<Provider, { name: string; description: string }> = {
   gmail: { name: "Gmail", description: "n8n Gmail OAuth2 workflow for email intelligence and approved sending." },
@@ -108,11 +113,7 @@ export async function connectIntegration(db: SupabaseClient, userId: string, pro
       } else if (!automation) {
         outcome = { status: "pending", metadata: { message: "Create or enable an automation using the master-ai-automation webhook path, then test again.", checkedAt: now } };
       } else {
-        const run = await executeAutomation(db, userId, automation.id, {
-          action: "gmail_search",
-          query: "newer_than:1d",
-          max_results: 1,
-        });
+        const run = await executeAutomation(db, userId, automation.id, GMAIL_CONNECTION_TEST_INPUT);
         const completed = run.execution_status === "running"
           ? await waitForAutomationResult(db, run.id)
           : run;

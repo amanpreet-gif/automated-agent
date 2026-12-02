@@ -21,6 +21,28 @@ export const executeSchema = z.object({ input: z.record(z.unknown()).optional() 
 const DUPLICATE_WINDOW_MS = 60_000;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+export function buildAutomationWebhookBody(
+  input: {
+    executionId: string;
+    automationId: string;
+    automationName: string;
+    userId: string;
+    callbackUrl: string;
+    payload: Record<string, unknown>;
+  },
+) {
+  const action = typeof input.payload.action === "string" ? { action: input.payload.action } : {};
+  return {
+    executionId: input.executionId,
+    automationId: input.automationId,
+    automationName: input.automationName,
+    userId: input.userId,
+    ...action,
+    payload: input.payload,
+    callbackUrl: input.callbackUrl,
+  };
+}
+
 export async function createAutomation(db: SupabaseClient, userId: string, input: z.infer<typeof createAutomationSchema>) {
   const row = unwrap<Automation>(await db.from("automations").insert({ ...input, user_id: userId }).select().single());
   await logActivity(db, userId, "automation_created", `Created automation "${row.name}"`);
@@ -85,14 +107,14 @@ export async function executeAutomation(
   );
 
   try {
-    const result = await callWebhook(automation.webhook_reference, {
+    const result = await callWebhook(automation.webhook_reference, buildAutomationWebhookBody({
       executionId: log.id,
       automationId: automation.id,
       automationName: automation.name,
       userId,
       payload: input,
       callbackUrl: `${env.PUBLIC_API_URL.replace(/\/$/, "")}/api/automations/callback`,
-    });
+    }));
 
     if (!result.ok) {
       const msg = `n8n responded with HTTP ${result.httpStatus}`;

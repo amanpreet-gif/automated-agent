@@ -2,9 +2,31 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { HttpError } from "../src/utils/http";
-import { recordCallback } from "../src/services/automation/automation.service";
+import { buildAutomationWebhookBody, recordCallback } from "../src/services/automation/automation.service";
+import { GMAIL_CONNECTION_TEST_INPUT } from "../src/services/integrations/integrations.service";
 
 const executionId = "9ac6b342-0b0c-4e31-bdfc-9727ded853dd";
+
+test("Gmail connection-test webhook body includes the routed action and search payload", () => {
+  const body = buildAutomationWebhookBody({
+    executionId,
+    automationId: "automation-1",
+    automationName: "Master AI Automation",
+    userId: "user-1",
+    callbackUrl: "https://api.example.com/api/automations/callback",
+    payload: GMAIL_CONNECTION_TEST_INPUT,
+  });
+
+  assert.equal(body.action, "gmail_search");
+  assert.deepEqual(body.payload, {
+    action: "gmail_search",
+    query: "newer_than:1d",
+    max_results: 1,
+  });
+  assert.equal(body.userId, "user-1");
+  assert.equal(body.executionId, executionId);
+  assert.equal(body.callbackUrl, "https://api.example.com/api/automations/callback");
+});
 
 type TestLog = {
   id: string;
