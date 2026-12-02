@@ -550,7 +550,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const master=$json.master;if(!master)throw new Error('Execution context missing after agent operation');const response=$json.operationResponse??null;const statusCode=response?.statusCode;const opError=$json.error;const noRows=['PATCH','DELETE'].includes($json.restMethod)&&Array.isArray(response?.body)&&response.body.length===0;const missingResponse=!response||typeof statusCode!=='number';const failed=$json.status==='failed'||Boolean(opError)||noRows||missingResponse||(typeof statusCode==='number'&&statusCode>=400);const error=opError?.message??$json.error??(noRows?'No matching user-owned row was changed':missingResponse?'Agent API returned no HTTP response':response?.body?.message??(typeof statusCode==='number'&&statusCode>=400?'Agent API returned HTTP '+statusCode:null));const simplify=msg=>{const headers=msg.payload?.headers??[];const header=name=>headers.find(h=>String(h.name).toLowerCase()===name.toLowerCase())?.value??null;const chunks=[];const walk=part=>{if(part?.mimeType==='text/plain'&&part.body?.data){try{chunks.push(Buffer.from(part.body.data,'base64url').toString('utf8'));}catch{}}for(const child of part?.parts??[])walk(child);};walk(msg.payload);if(!chunks.length&&msg.payload?.body?.data){try{chunks.push(Buffer.from(msg.payload.body.data,'base64url').toString('utf8'));}catch{}}return {id:msg.id,threadId:msg.threadId,from:header('From'),to:header('To'),subject:header('Subject'),date:header('Date'),snippet:msg.snippet??'',body:chunks.join('\\n').slice(0,12000),labelIds:msg.labelIds??[]};};let result=failed?null:(response?.body??response??$json.result??null);if(!failed&&master.action==='gmail_search'&&Array.isArray(result?.messages))result={messages:result.messages.map(simplify)};else if(!failed&&master.action==='gmail_read'&&result?.payload)result=simplify(result);else if(!failed&&['gmail_archive','gmail_mark_read'].includes(master.action)&&result&&typeof result==='object')result={...result,operation:master.action,matchedCount:$json.matchedCount??null};return [{json:{master,agent:$json.agent??'unknown',provider:$json.provider??'n8n',status:failed?'failed':'success',result,error:failed?String(error??'Agent operation failed'):null}}];"
+        "jsCode": "const raw=$json;const source=$('Validate and route request').first().json;const master=raw.master??source.master;if(!master)throw new Error('Execution context missing after agent operation');const response=raw.operationResponse??(typeof raw.statusCode==='number'?raw:null);const body=response?response.body:(raw.body??null);const statusCode=typeof response?.statusCode==='number'?response.statusCode:null;const apiError=body&&typeof body==='object'?body.error:null;const nodeError=raw.error;const noRows=['PATCH','DELETE'].includes(raw.restMethod)&&Array.isArray(body)&&body.length===0;const missingResponse=!response&&!body;const failed=raw.status==='failed'||Boolean(nodeError)||Boolean(apiError)||noRows||missingResponse||(statusCode!==null&&statusCode>=400);const errorText=value=>{if(typeof value==='string')return value;if(value&&typeof value==='object'){if(typeof value.message==='string')return value.message;if(typeof value.error?.message==='string')return value.error.message;try{return JSON.stringify(value);}catch{return 'Unknown API error';}}return value==null?null:String(value);};const error=errorText(nodeError??apiError??(noRows?'No matching user-owned row was changed':missingResponse?'Agent API returned no HTTP response':statusCode!==null&&statusCode>=400?body:null));const simplify=msg=>{const headers=msg.payload?.headers??[];const header=name=>headers.find(h=>String(h.name).toLowerCase()===name.toLowerCase())?.value??null;const chunks=[];const walk=part=>{if(part?.mimeType==='text/plain'&&part.body?.data){try{chunks.push(Buffer.from(part.body.data,'base64url').toString('utf8'));}catch{}}for(const child of part?.parts??[])walk(child);};walk(msg.payload);if(!chunks.length&&msg.payload?.body?.data){try{chunks.push(Buffer.from(msg.payload.body.data,'base64url').toString('utf8'));}catch{}}return {id:msg.id,threadId:msg.threadId,from:header('From'),to:header('To'),subject:header('Subject'),date:header('Date'),snippet:msg.snippet??'',body:chunks.join('\\n').slice(0,12000),labelIds:msg.labelIds??[]};};let result=failed?null:(body??response??raw.result??null);if(!failed&&master.action==='gmail_search'&&Array.isArray(result?.messages))result={messages:result.messages.map(simplify)};else if(!failed&&master.action==='gmail_read'&&result?.payload)result=simplify(result);else if(!failed&&['gmail_archive','gmail_mark_read'].includes(master.action)&&result&&typeof result==='object')result={...result,operation:master.action,matchedCount:raw.matchedCount??null};return [{json:{master,agent:raw.agent??'unknown',provider:raw.provider??'n8n',status:failed?'failed':'success',result,error:failed?String(error??'Agent operation failed'):null}}];"
       },
       "id": "11000000-0000-4000-8000-000000000015",
       "name": "Normalize branch outcome",
@@ -1127,7 +1127,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const items=$input.all();const first=items[0]?.json;if(!first)throw new Error('Gmail search returned no workflow items');const messages=items.map(item=>item.json.operationResponse?.body).filter(Boolean);const failed=items.find(item=>!item.json.operationResponse||item.json.operationResponse.statusCode>=400);return [{json:{master:first.master,agent:'gmail',provider:'gmail',restMethod:'GET',operationResponse:failed?failed.json.operationResponse:{statusCode:200,body:{messages}}}}];"
+        "jsCode": "const items=$input.all();const source=$('Validate and route request').first().json;const expanded=$('Expand Gmail search results').all();const master=items.find(item=>item.json.master)?.json.master??expanded.find(item=>item.json.master)?.json.master??source.master;if(!master)throw new Error('Could not restore master execution context for Gmail search results');const normalized=items.map(item=>{const json=item.json??{};const response=json.operationResponse??(typeof json.statusCode==='number'?json:null);const body=response?response.body:(json.body??json);const error=json.error??body?.error??null;const statusCode=typeof response?.statusCode==='number'?response.statusCode:error?Number(error.statusCode??error.httpCode??body?.error?.code??400):200;return {body,error,statusCode};});const failed=normalized.find(item=>item.error||item.statusCode>=400||!item.body);return [{json:{master,agent:'gmail',provider:'gmail',restMethod:'GET',operationResponse:failed?{statusCode:failed.statusCode,body:failed.body??{error:failed.error}}:{statusCode:200,body:{messages:normalized.map(item=>item.body)}}}}];"
       },
       "id": "11000000-0000-4000-8000-000000000038",
       "name": "Collect Gmail search results",
@@ -1251,6 +1251,19 @@
           "name": "Gmail OAuth2"
         }
       }
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw=$json;const source=$('Validate and route request').first().json;const master=raw.master??source.master;if(!master)throw new Error('Could not restore master execution context for Gmail API response');const response=raw.operationResponse??(typeof raw.statusCode==='number'?raw:null);const nodeError=raw.error;const directBody=response?response.body:(raw.body??raw);const statusCode=typeof response?.statusCode==='number'?response.statusCode:nodeError?Number(nodeError.statusCode??nodeError.httpCode??500):directBody?.error?Number(directBody.error.code)||400:200;return [{json:{...raw,master,agent:'gmail',provider:'gmail',operationResponse:{statusCode,headers:response?.headers??{},body:directBody}}}];"
+      },
+      "id": "11000000-0000-4000-8000-000000000043",
+      "name": "Normalize Gmail API response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        220
+      ]
     }
   ],
   "connections": {
@@ -1471,7 +1484,7 @@
       "main": [
         [
           {
-            "node": "Gmail search details required?",
+            "node": "Normalize Gmail API response",
             "type": "main",
             "index": 0
           }
@@ -1886,6 +1899,17 @@
         [
           {
             "node": "Normalize branch outcome",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Gmail API response": {
+      "main": [
+        [
+          {
+            "node": "Gmail search details required?",
             "type": "main",
             "index": 0
           }

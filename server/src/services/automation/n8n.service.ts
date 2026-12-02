@@ -33,8 +33,8 @@ export function validateMasterAutomationRequest(path: string, body: unknown): vo
   }
   if (action === "gmail_search") {
     const query = (payload as Record<string, unknown>).query;
-    if (typeof query !== "string" || query.length > 500) {
-      throw new HttpError(400, "gmail_search requires a query up to 500 characters.", "GMAIL_SEARCH_QUERY_REQUIRED");
+    if (typeof query !== "string" || !query.trim() || query.length > 500) {
+      throw new HttpError(400, "gmail_search requires a non-empty query of 500 characters or fewer.", "GMAIL_SEARCH_QUERY_REQUIRED");
     }
   }
 }

@@ -76,6 +76,32 @@ test("master automation execution input without an action is rejected", () => {
   );
 });
 
+test("Gmail search accepts query strings and preserves numeric max_results", () => {
+  for (const [query, maxResults] of [["newer_than:1d", 1], ["is:unread", 5]] as const) {
+    const input = { action: "gmail_search", query, max_results: maxResults };
+    assert.doesNotThrow(() => validateMasterAutomationRequest("master-ai-automation", { payload: input }));
+    assert.deepEqual(buildAutomationWebhookBody({
+      executionId,
+      automationId: "automation-1",
+      automationName: "Master AI Automation",
+      userId: "user-1",
+      callbackUrl: "https://api.example.com/api/automations/callback",
+      payload: input,
+    }).payload, input);
+  }
+});
+
+test("Gmail search rejects empty, whitespace-only, and over-limit queries", () => {
+  for (const query of ["", "   ", "x".repeat(501)]) {
+    assert.throws(
+      () => validateMasterAutomationRequest("master-ai-automation", {
+        payload: { action: "gmail_search", query },
+      }),
+      (error: unknown) => error instanceof HttpError && error.status === 400 && error.code === "GMAIL_SEARCH_QUERY_REQUIRED",
+    );
+  }
+});
+
 type TestLog = {
   id: string;
   automation_id: string;

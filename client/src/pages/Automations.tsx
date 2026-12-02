@@ -40,7 +40,19 @@ function MasterActionForm({ disabled, loading, onRun }: {
       setError("Choose an action before running this automation.");
       return;
     }
-    onRun({ ...(parsed as Record<string, unknown>), action });
+    const input = parsed as Record<string, unknown>;
+    if (action === "gmail_search") {
+      const query = input.query;
+      if (typeof query !== "string" || !query.trim()) {
+        setError("Gmail search requires a non-empty query.");
+        return;
+      }
+      if (query.length > 500) {
+        setError("Gmail search query must be 500 characters or fewer.");
+        return;
+      }
+    }
+    onRun({ ...input, action });
   }
 
   return (
