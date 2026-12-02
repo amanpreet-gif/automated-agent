@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { HttpError } from "../src/utils/http";
 import { buildAutomationWebhookBody, recordCallback } from "../src/services/automation/automation.service";
 import { GMAIL_CONNECTION_TEST_INPUT } from "../src/services/integrations/integrations.service";
-import { callWebhook } from "../src/services/automation/n8n.service";
+import { callWebhook, validateMasterAutomationRequest } from "../src/services/automation/n8n.service";
 
 const executionId = "9ac6b342-0b0c-4e31-bdfc-9727ded853dd";
 
@@ -67,6 +67,13 @@ test("master webhook rejects a missing action before making an HTTP request", as
     (error: unknown) => error instanceof HttpError && error.status === 400 && error.code === "MASTER_ACTION_REQUIRED",
   );
   assert.equal(requestSent, false);
+});
+
+test("master automation execution input without an action is rejected", () => {
+  assert.throws(
+    () => validateMasterAutomationRequest("master-ai-automation", { payload: {} }),
+    (error: unknown) => error instanceof HttpError && error.status === 400 && error.code === "MASTER_ACTION_REQUIRED",
+  );
 });
 
 type TestLog = {

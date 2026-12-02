@@ -4,7 +4,7 @@ import { env } from "../../config/env";
 import type { Automation, AutomationLog } from "../../types/domain";
 import { HttpError, unwrap } from "../../utils/http";
 import { logActivity } from "../activity.service";
-import { WEBHOOK_PATH_REGEX, callWebhook, isN8nConfigured } from "./n8n.service";
+import { WEBHOOK_PATH_REGEX, callWebhook, isN8nConfigured, validateMasterAutomationRequest } from "./n8n.service";
 
 const webhookRef = z.string().trim().regex(WEBHOOK_PATH_REGEX, "Use only letters, numbers, - _ and /").nullable().optional();
 
@@ -93,6 +93,7 @@ export async function executeAutomation(
   if (automation.status !== "active") throw new HttpError(409, "Automation is disabled. Enable it first.", "AUTOMATION_DISABLED");
   if (!automation.webhook_reference) throw new HttpError(400, "This automation has no webhook reference", "NO_WEBHOOK");
   if (!isN8nConfigured()) throw new HttpError(503, "n8n is not configured: set N8N_BASE_URL in server/.env", "N8N_NOT_CONFIGURED");
+  validateMasterAutomationRequest(automation.webhook_reference, { payload: input });
 
   // Duplicate-execution guard: refuse if one started in the last minute and has not finished.
   const since = new Date(Date.now() - DUPLICATE_WINDOW_MS).toISOString();

@@ -13,6 +13,32 @@ const MASTER_ACTIONS = new Set([
 
 export interface WebhookResult { httpStatus: number; ok: boolean; body: unknown }
 
+export function validateMasterAutomationRequest(path: string, body: unknown): void {
+  if (path !== "master-ai-automation") return;
+  const request = body as { action?: unknown; payload?: unknown } | null;
+  const payload = request?.payload;
+  const payloadAction = payload && typeof payload === "object" && !Array.isArray(payload)
+    ? (payload as Record<string, unknown>).action
+    : undefined;
+  const action = request?.action ?? payloadAction;
+  if (typeof action !== "string" || !MASTER_ACTIONS.has(action)) {
+    throw new HttpError(
+      400,
+      "Master automation requires an action and its task/input parameters. Use the Assistant or an integration test to provide them.",
+      "MASTER_ACTION_REQUIRED",
+    );
+  }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new HttpError(400, "Master automation request payload must be an object.", "MASTER_PAYLOAD_REQUIRED");
+  }
+  if (action === "gmail_search") {
+    const query = (payload as Record<string, unknown>).query;
+    if (typeof query !== "string" || query.length > 500) {
+      throw new HttpError(400, "gmail_search requires a query up to 500 characters.", "GMAIL_SEARCH_QUERY_REQUIRED");
+    }
+  }
+}
+
 /** POST a JSON body to an n8n production webhook. Throws HttpError if n8n is unreachable. */
 export async function callWebhook(
   path: string,
@@ -22,31 +48,7 @@ export async function callWebhook(
   const baseUrl = options.baseUrl ?? env.N8N_BASE_URL;
   if (!baseUrl) throw new HttpError(503, "n8n is not configured: set N8N_BASE_URL in server/.env", "N8N_NOT_CONFIGURED");
   if (!WEBHOOK_PATH_REGEX.test(path)) throw new HttpError(400, "Invalid webhook reference", "BAD_WEBHOOK");
-
-  if (path === "master-ai-automation") {
-    const request = body as { action?: unknown; payload?: unknown } | null;
-    const payload = request?.payload;
-    const payloadAction = payload && typeof payload === "object" && !Array.isArray(payload)
-      ? (payload as Record<string, unknown>).action
-      : undefined;
-    const action = request?.action ?? payloadAction;
-    if (typeof action !== "string" || !MASTER_ACTIONS.has(action)) {
-      throw new HttpError(
-        400,
-        "Master automation request requires a supported action (for example, gmail_search).",
-        "MASTER_ACTION_REQUIRED",
-      );
-    }
-    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
-      throw new HttpError(400, "Master automation request payload must be an object.", "MASTER_PAYLOAD_REQUIRED");
-    }
-    if (action === "gmail_search") {
-      const query = (payload as Record<string, unknown>).query;
-      if (typeof query !== "string" || query.length > 500) {
-        throw new HttpError(400, "gmail_search requires a query up to 500 characters.", "GMAIL_SEARCH_QUERY_REQUIRED");
-      }
-    }
-  }
+  validateMasterAutomationRequest(path, body);
 
   const url = `${baseUrl.replace(/\/$/, "")}/webhook/${path}`;
   const headers: Record<string, string> = { "Content-Type": "application/json" };

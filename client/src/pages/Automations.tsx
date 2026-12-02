@@ -111,9 +111,15 @@ export default function Automations() {
                     <p className="mt-1 text-xs text-muted">Webhook: {a.webhook_reference ?? "not set"}</p>
                   </div>
                   <Button variant="secondary" onClick={() => void toggle(a)}>{a.status === "active" ? "Disable" : "Enable"}</Button>
-                  <Button onClick={() => void run(a)} loading={running === a.id} disabled={a.status !== "active"}><Play className="size-4" /> Run now</Button>
+                  <Button onClick={() => void run(a)} loading={running === a.id}
+                    disabled={a.status !== "active" || a.webhook_reference === "master-ai-automation"}>
+                    <Play className="size-4" /> {a.webhook_reference === "master-ai-automation" ? "Action required" : "Run now"}
+                  </Button>
                   <button aria-label={`Edit ${a.name}`} onClick={() => setEditing(a)} className="rounded-md p-2 text-muted hover:bg-accent-soft"><Pencil className="size-4" /></button>
                 </div>
+                {a.webhook_reference === "master-ai-automation" && (
+                  <p className="px-5 pb-4 text-xs text-muted">This workflow needs an action and its parameters. Start Gmail checks in Integrations or request an action through the Assistant.</p>
+                )}
                 {rowError[a.id] && <div className="px-5 pb-4"><ErrorNote message={rowError[a.id]} /></div>}
                 <button onClick={() => setExpanded(expanded === a.id ? null : a.id)} aria-expanded={expanded === a.id}
                   className="flex w-full items-center gap-2 border-t border-line px-5 py-3 text-sm text-muted hover:text-ink">
