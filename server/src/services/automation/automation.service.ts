@@ -149,16 +149,41 @@ export async function recordCallback(admin: SupabaseClient, input: z.infer<typeo
     await admin.from("automation_logs").select("*, automations(user_id,name)").eq("id", input.executionId).maybeSingle(),
   );
   if (!log || !log.automations) throw new HttpError(404, "Unknown execution");
-  if (log.execution_status !== "running") throw new HttpError(409, "Execution already finished");
+  if (log.execution_status !== "running") {
+    if (log.execution_status === input.status) return { alreadyFinished: true };
+    throw new HttpError(409, "Execution already finished with a different status");
+  }
 
-  await finishLog(admin, log.id, {
-    execution_status: input.status,
-    execution_result: input.result ?? null,
-    error_message: input.status === "failed" ? input.error ?? "Workflow reported failure" : null,
-  });
+  const { data: updated, error } = await admin.from("automation_logs")
+    .update({
+      execution_status: input.status,
+      execution_result: input.result ?? null,
+      error_message: input.status === "failed" ? input.error ?? "Workflow reported failure" : null,
+    })
+    .eq("id", log.id)
+    .eq("execution_status", "running")
+    .select("id")
+    .maybeSingle();
+  if (error) {
+    console.error("[automation_logs]", error.message);
+    throw new HttpError(500, "Could not update the automation execution record", "AUTOMATION_LOG_UPDATE_FAILED");
+  }
+  if (!updated) {
+    const current = unwrap<AutomationLog | null>(
+      await admin.from("automation_logs").select("*").eq("id", log.id).maybeSingle(),
+    );
+    if (!current) throw new HttpError(404, "Unknown execution");
+    if (current.execution_status === input.status) return { alreadyFinished: true };
+    if (current.execution_status !== "running") {
+      throw new HttpError(409, "Execution already finished with a different status");
+    }
+    throw new HttpError(409, "Execution state changed; retry the callback");
+  }
+
   await logActivity(
     admin, log.automations.user_id, "automation_result",
     `"${log.automations.name}" ${input.status === "success" ? "completed" : "failed"} (reported by n8n)`,
     input.status === "success" ? "success" : "error",
   );
+  return { alreadyFinished: false };
 }

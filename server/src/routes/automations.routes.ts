@@ -27,8 +27,8 @@ automationsRouter.post("/callback", asyncHandler(async (req, res) => {
   if (!secretMatches(req.header("x-callback-secret"), env.N8N_CALLBACK_SECRET)) {
     throw new HttpError(401, "Invalid callback secret", "BAD_SECRET");
   }
-  await recordCallback(adminClient, callbackSchema.parse(req.body));
-  ok(res, { recorded: true });
+  const result = await recordCallback(adminClient, callbackSchema.parse(req.body));
+  ok(res, { recorded: true, ...result });
 }));
 
 if (env.NODE_ENV === "development") {
