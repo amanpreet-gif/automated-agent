@@ -4,10 +4,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { HttpError } from "../src/utils/http";
 import { buildAutomationWebhookBody, recordCallback } from "../src/services/automation/automation.service";
 import { GMAIL_CONNECTION_TEST_INPUT } from "../src/services/integrations/integrations.service";
+import { callWebhook } from "../src/services/automation/n8n.service";
 
 const executionId = "9ac6b342-0b0c-4e31-bdfc-9727ded853dd";
 
-test("Gmail connection-test webhook body includes the routed action and search payload", () => {
+test("Gmail connection test sends the exact action and payload in the outgoing webhook request", async () => {
   const body = buildAutomationWebhookBody({
     executionId,
     automationId: "automation-1",
@@ -17,15 +18,55 @@ test("Gmail connection-test webhook body includes the routed action and search p
     payload: GMAIL_CONNECTION_TEST_INPUT,
   });
 
-  assert.equal(body.action, "gmail_search");
-  assert.deepEqual(body.payload, {
-    action: "gmail_search",
-    query: "newer_than:1d",
-    max_results: 1,
+  let capturedUrl = "";
+  let capturedInit: RequestInit | undefined;
+  const fetchImpl: typeof fetch = async (input, init) => {
+    capturedUrl = String(input);
+    capturedInit = init;
+    return new Response(JSON.stringify({ status: "accepted" }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+  const response = await callWebhook("master-ai-automation", body, {
+    baseUrl: "https://n8n.example.com",
+    webhookSecret: null,
+    fetchImpl,
   });
-  assert.equal(body.userId, "user-1");
-  assert.equal(body.executionId, executionId);
-  assert.equal(body.callbackUrl, "https://api.example.com/api/automations/callback");
+
+  assert.equal(response.ok, true);
+  assert.equal(capturedUrl, "https://n8n.example.com/webhook/master-ai-automation");
+  assert.equal(capturedInit?.method, "POST");
+  assert.deepEqual(JSON.parse(String(capturedInit?.body)), {
+    executionId,
+    automationId: "automation-1",
+    automationName: "Master AI Automation",
+    userId: "user-1",
+    action: "gmail_search",
+    payload: {
+      action: "gmail_search",
+      query: "newer_than:1d",
+      max_results: 1,
+    },
+    callbackUrl: "https://api.example.com/api/automations/callback",
+  });
+});
+
+test("master webhook rejects a missing action before making an HTTP request", async () => {
+  let requestSent = false;
+  const fetchImpl: typeof fetch = async () => {
+    requestSent = true;
+    return new Response("{}", { status: 200 });
+  };
+
+  await assert.rejects(
+    callWebhook("master-ai-automation", {
+      executionId,
+      payload: {},
+    }, { baseUrl: "https://n8n.example.com", fetchImpl }),
+    (error: unknown) => error instanceof HttpError && error.status === 400 && error.code === "MASTER_ACTION_REQUIRED",
+  );
+  assert.equal(requestSent, false);
 });
 
 type TestLog = {
