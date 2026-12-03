@@ -90,7 +90,7 @@ export default function Settings() {
         <h2 className="font-display text-lg font-semibold">Automations and follow-ups</h2>
         <Row label="Always ask before running" hint="Required. The assistant can never run an action without your approval."><Badge tone="ok">Always on</Badge></Row>
         <Row label="Flag failed automations"><Toggle label="Flag failed automations" checked={s.automation.notifyOnFailure} onChange={(v) => patch("automation", { notifyOnFailure: v })} /></Row>
-        <Row label="Suggest follow-up tasks"><Toggle label="Suggest follow-ups" checked={s.followUp.enabled} onChange={(v) => patch("followUp", { enabled: v })} /></Row>
+        <Row label="Remind me about unreviewed inbox replies"><Toggle label="Inbox follow-up reminders" checked={s.followUp.enabled} onChange={(v) => patch("followUp", { enabled: v })} /></Row>
         <Row label="Default follow-up delay (days)">
           <input type="number" min={1} max={30} className={`${inputClass} !w-24`} value={s.followUp.defaultDelayDays} onChange={(e) => patch("followUp", { defaultDelayDays: Number(e.target.value) || 2 })} />
         </Row>

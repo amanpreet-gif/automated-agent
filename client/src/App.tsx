@@ -9,6 +9,7 @@ import Dashboard from "./pages/Dashboard";
 import Integrations from "./pages/Integrations";
 import Inbox from "./pages/Inbox";
 import Login from "./pages/Login";
+import Notifications from "./pages/Notifications";
 import Settings from "./pages/Settings";
 import Tasks from "./pages/Tasks";
 
@@ -30,6 +31,7 @@ export default function App() {
           <Route path="automations" element={<Automations />} />
           <Route path="integrations" element={<Integrations />} />
           <Route path="inbox" element={<Inbox />} />
+          <Route path="notifications" element={<Notifications />} />
           <Route path="activity" element={<Activity />} />
           <Route path="settings" element={<Settings />} />
         </Route>

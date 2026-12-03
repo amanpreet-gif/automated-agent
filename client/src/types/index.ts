@@ -48,6 +48,11 @@ export interface ActivityLog {
   id: string; action: string; description: string | null; status: "success" | "error" | "pending"; created_at: string;
 }
 
+export interface NotificationItem {
+  id: string; user_id: string; title: string; body: string | null; channel: string;
+  delivery_status: string; read_at: string | null; metadata: Record<string, unknown>; created_at: string;
+}
+
 export type InboxStatus = "drafting" | "pending_approval" | "sending" | "sent" | "failed" | "dismissed" | "skipped";
 export interface InboxItem {
   id: string; user_id: string; gmail_message_id: string; thread_id: string | null;

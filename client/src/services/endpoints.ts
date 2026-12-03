@@ -1,6 +1,6 @@
 import type {
   ActivityLog, Automation, AutomationInput, AutomationLog, Conversation, Dashboard, Health, Integration,
-  InboxItem, Message, Profile, Settings, Task, TaskInput, TaskStatus,
+  InboxItem, Message, NotificationItem, Profile, Settings, Task, TaskInput, TaskStatus,
 } from "../types";
 import { api } from "./api";
 
@@ -37,6 +37,11 @@ export const pollInbox = () => api<{
 export const approveInboxItem = (id: string, reply?: string) =>
   api<InboxItem>(`/inbox/${id}/approve`, { method: "POST", body: reply === undefined ? {} : { reply } });
 export const dismissInboxItem = (id: string) => api<InboxItem>(`/inbox/${id}/dismiss`, { method: "POST" });
+
+// Notifications
+export const listNotifications = () => api<NotificationItem[]>("/notifications");
+export const markNotificationRead = (id: string) =>
+  api<NotificationItem>(`/notifications/${id}/read`, { method: "POST" });
 
 // Automations
 export const listAutomations = () => api<Automation[]>("/automations");

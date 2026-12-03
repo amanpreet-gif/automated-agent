@@ -1,5 +1,5 @@
 import {
-  History, Inbox as InboxIcon, LayoutDashboard, ListChecks, LogOut, Menu, MessageSquare, Moon, Plug, Settings, Sun, Workflow, X,
+  Bell, History, Inbox as InboxIcon, LayoutDashboard, ListChecks, LogOut, Menu, MessageSquare, Moon, Plug, Settings, Sun, Workflow, X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
@@ -7,6 +7,7 @@ import { cx } from "../components/ui";
 import { useAuth } from "../contexts/AuthContext";
 import { useTheme } from "../contexts/ThemeContext";
 import { useInbox } from "../hooks/useInbox";
+import { useNotifications } from "../hooks/useNotifications";
 
 const NAV = [
   { to: "/", label: "Dashboard", icon: LayoutDashboard, end: true },
@@ -15,6 +16,7 @@ const NAV = [
   { to: "/automations", label: "Automations", icon: Workflow },
   { to: "/integrations", label: "Integrations", icon: Plug },
   { to: "/inbox", label: "Smart Inbox", icon: InboxIcon },
+  { to: "/notifications", label: "Notifications", icon: Bell },
   { to: "/activity", label: "Activity", icon: History },
   { to: "/settings", label: "Settings", icon: Settings },
 ];
@@ -23,6 +25,7 @@ export default function AppLayout() {
   const { user, signOut } = useAuth();
   const { theme, toggle } = useTheme();
   const inbox = useInbox();
+  const notifications = useNotifications();
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
@@ -45,6 +48,9 @@ export default function AppLayout() {
             <Icon className="size-4" aria-hidden /> {label}
             {to === "/inbox" && inbox.pendingCount > 0 && (
               <span className="ml-auto rounded-full bg-accent px-2 py-0.5 text-xs text-accent-ink">{inbox.pendingCount}</span>
+            )}
+            {to === "/notifications" && notifications.unreadCount > 0 && (
+              <span className="ml-auto rounded-full bg-accent px-2 py-0.5 text-xs text-accent-ink">{notifications.unreadCount}</span>
             )}
           </NavLink>
         ))}
