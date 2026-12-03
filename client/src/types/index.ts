@@ -48,6 +48,14 @@ export interface ActivityLog {
   id: string; action: string; description: string | null; status: "success" | "error" | "pending"; created_at: string;
 }
 
+export type InboxStatus = "drafting" | "pending_approval" | "sending" | "sent" | "failed" | "dismissed" | "skipped";
+export interface InboxItem {
+  id: string; user_id: string; gmail_message_id: string; thread_id: string | null;
+  sender_name: string | null; sender_email: string | null; subject: string | null; snippet: string | null;
+  body_excerpt: string | null; received_at: string | null; suggested_reply: string | null;
+  status: InboxStatus; error_message: string | null; created_at: string; updated_at: string;
+}
+
 export interface Settings {
   notifications: { reminders: boolean; reminderLeadHours: number; emailDigest: boolean };
   voice: { autoSpeak: boolean; language: string; rate: number };

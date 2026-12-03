@@ -1,6 +1,6 @@
 import type {
   ActivityLog, Automation, AutomationInput, AutomationLog, Conversation, Dashboard, Health, Integration,
-  Message, Profile, Settings, Task, TaskInput, TaskStatus,
+  InboxItem, Message, Profile, Settings, Task, TaskInput, TaskStatus,
 } from "../types";
 import { api } from "./api";
 
@@ -24,6 +24,13 @@ export const getConversation = (id: string) => api<{ conversation: Conversation;
 export const approveAction = (messageId: string) =>
   api<{ message: Message; resultMessage: Message }>(`/ai/actions/${messageId}/approve`, { method: "POST" });
 export const rejectAction = (messageId: string) => api<Message>(`/ai/actions/${messageId}/reject`, { method: "POST" });
+
+// Smart Inbox
+export const listInbox = () => api<InboxItem[]>("/inbox");
+export const pollInbox = () => api<{ newCount?: number; pendingCount?: number; skipped?: string }>("/inbox/poll", { method: "POST" });
+export const approveInboxItem = (id: string, reply?: string) =>
+  api<InboxItem>(`/inbox/${id}/approve`, { method: "POST", body: reply === undefined ? {} : { reply } });
+export const dismissInboxItem = (id: string) => api<InboxItem>(`/inbox/${id}/dismiss`, { method: "POST" });
 
 // Automations
 export const listAutomations = () => api<Automation[]>("/automations");

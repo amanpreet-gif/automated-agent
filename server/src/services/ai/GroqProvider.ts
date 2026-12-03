@@ -39,7 +39,7 @@ export class GroqProvider implements AIProvider {
         throw new HttpError(429, "Groq rate limit reached. Try again in a moment.", "AI_RATE_LIMIT");
       }
       if (!res.ok) {
-        console.error("[groq]", res.status, (await res.text().catch(() => "")).slice(0, 300));
+        console.error("[groq]", res.status);
         throw new HttpError(502, `Groq API error (HTTP ${res.status})`, "AI_ERROR");
       }
 

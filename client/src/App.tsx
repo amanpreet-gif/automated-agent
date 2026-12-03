@@ -7,6 +7,7 @@ import Automations from "./pages/Automations";
 import Chat from "./pages/Chat";
 import Dashboard from "./pages/Dashboard";
 import Integrations from "./pages/Integrations";
+import Inbox from "./pages/Inbox";
 import Login from "./pages/Login";
 import Settings from "./pages/Settings";
 import Tasks from "./pages/Tasks";
@@ -28,6 +29,7 @@ export default function App() {
           <Route path="tasks" element={<Tasks />} />
           <Route path="automations" element={<Automations />} />
           <Route path="integrations" element={<Integrations />} />
+          <Route path="inbox" element={<Inbox />} />
           <Route path="activity" element={<Activity />} />
           <Route path="settings" element={<Settings />} />
         </Route>
