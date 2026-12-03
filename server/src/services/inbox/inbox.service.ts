@@ -1,7 +1,7 @@
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { z } from "zod";
 import type { Automation, AutomationLog } from "../../types/domain";
-import { HttpError, unwrap } from "../../utils/http";
+import { HttpError } from "../../utils/http";
 import { executeAutomation, waitForAutomationResult } from "../automation/automation.service";
 import { connectedProviders, isGmailOwner } from "../integrations/integrations.service";
 import { completeForAgent } from "../ai";
@@ -12,6 +12,25 @@ const MAX_REPLY_LENGTH = 5000;
 const MAX_BODY_EXCERPT_LENGTH = 4000;
 const STALE_DRAFTING_AFTER_MS = 2 * 60 * 1000;
 const replySchema = z.object({ reply: z.string().max(2000) });
+
+interface InboxDatabaseError {
+  code?: string;
+  message: string;
+  hint?: string;
+}
+
+interface InboxQueryResult {
+  data: unknown;
+  error: InboxDatabaseError | null;
+}
+
+function unwrapInbox<T>(result: InboxQueryResult, label: string): T {
+  if (result.error) {
+    console.error(label, result.error.code, result.error.message, result.error.hint);
+    throw new HttpError(500, "Database error", "DB_ERROR");
+  }
+  return result.data as T;
+}
 
 export interface InboxItem {
   id: string;
@@ -140,7 +159,7 @@ export async function restorePendingAfterBusy(
   const { error } = await admin.from("inbox_items").update({ status: "pending_approval" })
     .eq("id", id).eq("user_id", userId).eq("status", "sending");
   if (error) {
-    console.error("[inbox] Could not restore item after busy automation");
+    console.error("[inbox] restore pending failed", error.code, error.message, error.hint);
     throw new HttpError(500, "Could not restore the inbox item.", "INBOX_UPDATE_FAILED");
   }
   throw new HttpError(409, "A background check is running. Try again in a few seconds.", "BUSY_TRY_AGAIN");
@@ -162,7 +181,7 @@ async function getPendingCount(admin: SupabaseClient, userId: string): Promise<n
     .eq("user_id", userId)
     .eq("status", "pending_approval");
   if (result.error) {
-    console.error("[inbox] Could not count pending items");
+    console.error("[inbox] count failed", result.error.code, result.error.message, result.error.hint);
     throw new HttpError(500, "Could not load inbox items", "INBOX_READ_FAILED");
   }
   return result.count ?? 0;
@@ -172,8 +191,9 @@ async function findMasterAutomation(db: SupabaseClient, userId: string): Promise
   if (!isGmailOwner(userId)) throw new HttpError(403, "Gmail access is not enabled for this account.", "GMAIL_OWNER_ONLY");
   const providers = await connectedProviders(db);
   if (!providers.includes("gmail")) throw new HttpError(409, "Gmail is not connected.", "GMAIL_NOT_CONNECTED");
-  const automations = unwrap<Automation[]>(
+  const automations = unwrapInbox<Automation[]>(
     await db.from("automations").select("*").eq("user_id", userId).eq("status", "active"),
+    "[inbox] load master automation failed",
   );
   const masterAutomation = automations.find((automation) => automation.webhook_reference === "master-ai-automation");
   if (!masterAutomation) throw new HttpError(409, "The master-ai-automation workflow is not configured as an active automation.", "MASTER_AUTOMATION_NOT_CONFIGURED");
@@ -181,10 +201,11 @@ async function findMasterAutomation(db: SupabaseClient, userId: string): Promise
 }
 
 export async function listInboxItems(db: SupabaseClient, userId: string): Promise<InboxItem[]> {
-  return unwrap<InboxItem[]>(
+  return unwrapInbox<InboxItem[]>(
     await db.from("inbox_items").select("*").eq("user_id", userId)
       .neq("status", "skipped").neq("status", "dismissed")
       .order("created_at", { ascending: false }).limit(50),
+    "[inbox] list failed",
   );
 }
 
@@ -233,18 +254,20 @@ export async function pollInbox(db: SupabaseClient, admin: SupabaseClient, user:
       .slice(0, 5);
     const ids = candidates.map((message) => message.id);
     const existing = ids.length > 0
-      ? unwrap<Array<{ gmail_message_id: string }>>(
+      ? unwrapInbox<Array<{ gmail_message_id: string }>>(
         await admin.from("inbox_items").select("gmail_message_id").eq("user_id", user.id).in("gmail_message_id", ids),
+        "[inbox] load existing items failed",
       )
       : [];
     const seen = new Set(existing.map((row) => row.gmail_message_id));
     const fresh = candidates.filter((message) => !seen.has(message.id));
-    const staleDrafting = unwrap<InboxItem[]>(
+    const staleDrafting = unwrapInbox<InboxItem[]>(
       await loadStaleDraftingItems(
         admin,
         user.id,
         new Date(Date.now() - STALE_DRAFTING_AFTER_MS).toISOString(),
       ),
+      "[inbox] load stale drafts failed",
     );
 
     const prepared = fresh.map((message) => {
@@ -267,10 +290,11 @@ export async function pollInbox(db: SupabaseClient, admin: SupabaseClient, user:
       };
     });
     const inserted = prepared.length > 0
-      ? unwrap<InboxItem[]>(
+      ? unwrapInbox<InboxItem[]>(
         await admin.from("inbox_items")
           .upsert(prepared, { onConflict: "user_id,gmail_message_id", ignoreDuplicates: true })
           .select("*"),
+        "[inbox] insert items failed",
       )
       : [];
     const draftingItems = [
@@ -284,7 +308,10 @@ export async function pollInbox(db: SupabaseClient, admin: SupabaseClient, user:
           status: "skipped",
           suggested_reply: null,
         }).eq("id", item.id).eq("user_id", user.id).eq("status", "drafting");
-        if (update.error) throw new HttpError(500, "Could not update the inbox item.", "INBOX_UPDATE_FAILED");
+        if (update.error) {
+          console.error("[inbox] skip item failed", update.error.code, update.error.message, update.error.hint);
+          throw new HttpError(500, "Could not update the inbox item.", "INBOX_UPDATE_FAILED");
+        }
         continue;
       }
       try {
@@ -312,14 +339,20 @@ export async function pollInbox(db: SupabaseClient, admin: SupabaseClient, user:
           status,
           error_message: null,
         }).eq("id", item.id).eq("user_id", user.id);
-        if (update.error) throw new HttpError(500, "Could not save the suggested reply.", "INBOX_UPDATE_FAILED");
+        if (update.error) {
+          console.error("[inbox] save reply failed", update.error.code, update.error.message, update.error.hint);
+          throw new HttpError(500, "Could not save the suggested reply.", "INBOX_UPDATE_FAILED");
+        }
       } catch (error) {
         const errorMessage = getErrorMessage(error, "Could not generate a reply suggestion.").slice(0, 300);
         const update = await admin.from("inbox_items").update({
           status: "skipped",
           error_message: errorMessage,
         }).eq("id", item.id).eq("user_id", user.id);
-        if (update.error) throw new HttpError(500, "Could not update the inbox item.", "INBOX_UPDATE_FAILED");
+        if (update.error) {
+          console.error("[inbox] skip failed reply failed", update.error.code, update.error.message, update.error.hint);
+          throw new HttpError(500, "Could not update the inbox item.", "INBOX_UPDATE_FAILED");
+        }
       }
     }
 
@@ -336,8 +369,9 @@ export async function approveInboxItem(
   id: string,
   editedReply?: string,
 ): Promise<InboxItem> {
-  const loaded = unwrap<InboxItem | null>(
+  const loaded = unwrapInbox<InboxItem | null>(
     await admin.from("inbox_items").select("*").eq("id", id).eq("user_id", user.id).maybeSingle(),
+    "[inbox] load item for approval failed",
   );
   if (!loaded) throw new HttpError(404, "Inbox item not found");
 
@@ -350,18 +384,20 @@ export async function approveInboxItem(
   const originalSubject = (loaded.subject ?? "").replace(/[\r\n]/g, "").trim();
   const subject = `${/^re:/i.test(originalSubject) ? "" : "Re: "}${originalSubject}`.slice(0, 200);
 
-  const claimed = unwrap<InboxItem | null>(
+  const claimed = unwrapInbox<InboxItem | null>(
     await admin.from("inbox_items").update({ status: "sending", error_message: null })
       .eq("id", id).eq("user_id", user.id).eq("status", "pending_approval")
       .select("*").maybeSingle(),
+    "[inbox] claim item failed",
   );
   if (!claimed) throw new HttpError(409, "This item was already handled", "ALREADY_HANDLED");
 
   const approvedInput = buildInboxApprovalInput(to, subject, body);
   try {
     const masterAutomation = await findMasterAutomation(db, user.id);
-    const approval = unwrap<{ id: string }>(
+    const approval = unwrapInbox<{ id: string }>(
       await db.from("approval_records").insert(buildInboxApprovalRecord(user.id, approvedInput)).select("id").single(),
+      "[inbox] create approval record failed",
     );
     const run = await executeAutomation(
       db,
@@ -392,10 +428,11 @@ export async function approveInboxItem(
 }
 
 export async function dismissInboxItem(admin: SupabaseClient, user: User, id: string): Promise<InboxItem> {
-  const row = unwrap<InboxItem | null>(
+  const row = unwrapInbox<InboxItem | null>(
     await admin.from("inbox_items").update({ status: "dismissed" })
       .eq("id", id).eq("user_id", user.id).eq("status", "pending_approval")
       .select("*").maybeSingle(),
+    "[inbox] dismiss item failed",
   );
   if (!row) throw new HttpError(409, "This item was already handled", "ALREADY_HANDLED");
   return row;
@@ -407,8 +444,9 @@ async function updateInboxStatus(
   id: string,
   patch: Partial<Pick<InboxItem, "status" | "suggested_reply" | "error_message">>,
 ): Promise<InboxItem> {
-  const row = unwrap<InboxItem | null>(
+  const row = unwrapInbox<InboxItem | null>(
     await admin.from("inbox_items").update(patch).eq("id", id).eq("user_id", userId).select("*").maybeSingle(),
+    "[inbox] update item status failed",
   );
   if (!row) throw new HttpError(404, "Inbox item not found");
   return row;
