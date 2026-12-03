@@ -109,7 +109,7 @@ type TestLog = {
   execution_result: unknown;
   error_message: string | null;
   executed_at: string;
-  automations: { user_id: string; name: string } | null;
+  automations: { user_id: string; name: string; webhook_reference?: string | null } | null;
 };
 
 class FakeSupabase {
@@ -120,7 +120,7 @@ class FakeSupabase {
     execution_result: null,
     error_message: null,
     executed_at: new Date().toISOString(),
-    automations: { user_id: "user-1", name: "Test automation" },
+    automations: { user_id: "user-1", name: "Test automation", webhook_reference: "simple-webhook" },
   };
   activityCount = 0;
 
@@ -151,6 +151,9 @@ class FakeQuery {
     const matches = this.filters.every(([field, value]) => {
       if (field === "id") return this.db.log.id === value;
       if (field === "execution_status") return this.db.log.execution_status === value;
+      if (field === "execution_result->>message") {
+        return (this.db.log.execution_result as { message?: unknown } | null)?.message === value;
+      }
       return false;
     });
     if (!matches) return { data: null, error: null };
@@ -205,6 +208,52 @@ test("callback with a conflicting terminal status returns 409 and preserves the 
   );
   assert.equal(db.log.execution_status, "success");
   assert.deepEqual(db.log.execution_result, { original: true });
+  assert.equal(db.activityCount, 0);
+});
+
+test("late master callback replaces only the saved webhook acknowledgement", async () => {
+  const db = new FakeSupabase();
+  db.log.execution_status = "success";
+  db.log.execution_result = {
+    success: true,
+    message: "Master automation webhook received",
+  };
+  db.log.automations = {
+    user_id: "user-1",
+    name: "Master AI Automation",
+    webhook_reference: "master-ai-automation",
+  };
+
+  const result = await recordCallback(dbClient(db), {
+    executionId,
+    status: "success",
+    result: { messages: [{ id: "gmail-message-1" }] },
+  });
+
+  assert.deepEqual(result, { alreadyFinished: false });
+  assert.deepEqual(db.log.execution_result, { messages: [{ id: "gmail-message-1" }] });
+  assert.equal(db.log.execution_status, "success");
+  assert.equal(db.activityCount, 1);
+});
+
+test("duplicate callback does not replace an already stored master result", async () => {
+  const db = new FakeSupabase();
+  db.log.execution_status = "success";
+  db.log.execution_result = { messages: [{ id: "original-message" }] };
+  db.log.automations = {
+    user_id: "user-1",
+    name: "Master AI Automation",
+    webhook_reference: "master-ai-automation",
+  };
+
+  const result = await recordCallback(dbClient(db), {
+    executionId,
+    status: "success",
+    result: { messages: [{ id: "retry-message" }] },
+  });
+
+  assert.deepEqual(result, { alreadyFinished: true });
+  assert.deepEqual(db.log.execution_result, { messages: [{ id: "original-message" }] });
   assert.equal(db.activityCount, 0);
 });
 

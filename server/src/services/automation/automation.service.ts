@@ -183,11 +183,51 @@ export const callbackSchema = z.object({
 
 /** Called by n8n (trusted via shared secret) to report the outcome of an async run. */
 export async function recordCallback(admin: SupabaseClient, input: z.infer<typeof callbackSchema>) {
-  const log = unwrap<(AutomationLog & { automations: { user_id: string; name: string } | null }) | null>(
-    await admin.from("automation_logs").select("*, automations(user_id,name)").eq("id", input.executionId).maybeSingle(),
+  const log = unwrap<(AutomationLog & {
+    automations: { user_id: string; name: string; webhook_reference: string | null } | null;
+  }) | null>(
+    await admin.from("automation_logs").select("*, automations(user_id,name,webhook_reference)").eq("id", input.executionId).maybeSingle(),
   );
   if (!log || !log.automations) throw new HttpError(404, "Unknown execution");
   if (log.execution_status !== "running") {
+    const savedResult = log.execution_result as { message?: unknown } | null;
+    if (
+      log.execution_status === "success"
+      && input.status === "success"
+      && log.automations.webhook_reference === "master-ai-automation"
+      && savedResult?.message === "Master automation webhook received"
+    ) {
+      // Older servers saved the master's immediate HTTP acknowledgement before this real callback arrived.
+      const { data: repaired, error: repairError } = await admin.from("automation_logs")
+        .update({
+          execution_status: input.status,
+          execution_result: input.result ?? null,
+          error_message: null,
+        })
+        .eq("id", log.id)
+        .eq("execution_status", "success")
+        .eq("execution_result->>message", "Master automation webhook received")
+        .select("id")
+        .maybeSingle();
+      if (repairError) {
+        console.error("[automation_logs]", repairError.message);
+        throw new HttpError(500, "Could not update the automation execution record", "AUTOMATION_LOG_UPDATE_FAILED");
+      }
+      if (repaired) {
+        await logActivity(
+          admin, log.automations.user_id, "automation_result",
+          `"${log.automations.name}" completed (reported by n8n)`,
+          "success",
+        );
+        return { alreadyFinished: false };
+      }
+      const current = unwrap<AutomationLog | null>(
+        await admin.from("automation_logs").select("*").eq("id", log.id).maybeSingle(),
+      );
+      if (!current) throw new HttpError(404, "Unknown execution");
+      if (current.execution_status === input.status) return { alreadyFinished: true };
+      throw new HttpError(409, "Execution already finished with a different status");
+    }
     if (log.execution_status === input.status) return { alreadyFinished: true };
     throw new HttpError(409, "Execution already finished with a different status");
   }
