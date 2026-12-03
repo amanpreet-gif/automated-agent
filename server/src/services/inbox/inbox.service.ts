@@ -31,6 +31,11 @@ export interface InboxItem {
   updated_at: string;
 }
 
+export type InboxPollRunState =
+  | { kind: "success" }
+  | { kind: "processing"; executionId: string }
+  | { kind: "failed"; error: string };
+
 interface Sender {
   name: string | null;
   email: string | null;
@@ -108,6 +113,16 @@ export function buildInboxExecutionInput(
   approvalRecordId: string,
 ) {
   return { ...approvedInput, approval_record_id: approvalRecordId };
+}
+
+export function getInboxPollRunState(
+  run: Pick<AutomationLog, "id" | "execution_status" | "error_message">,
+): InboxPollRunState {
+  if (run.execution_status === "running") return { kind: "processing", executionId: run.id };
+  if (run.execution_status === "failed") {
+    return { kind: "failed", error: run.error_message ?? "Gmail inbox search failed." };
+  }
+  return { kind: "success" };
 }
 
 export function loadStaleDraftingItems(admin: SupabaseClient, userId: string, olderThan: string) {
@@ -197,9 +212,15 @@ export async function pollInbox(db: SupabaseClient, admin: SupabaseClient, user:
     const completed = run.execution_status === "running"
       ? await waitForAutomationResult(db, run.id)
       : run;
-    if (completed.execution_status !== "success") {
-      throw new HttpError(502, "Gmail inbox search did not complete successfully.", "INBOX_SEARCH_FAILED");
+    const runState = getInboxPollRunState(completed);
+    if (runState.kind === "processing") {
+      return {
+        processing: true as const,
+        executionId: runState.executionId,
+        pendingCount: await getPendingCount(admin, user.id),
+      };
     }
+    if (runState.kind === "failed") throw new HttpError(502, runState.error, "INBOX_SEARCH_FAILED");
 
     const result = completed.execution_result;
     const messages = result && typeof result === "object" && Array.isArray((result as { messages?: unknown }).messages)

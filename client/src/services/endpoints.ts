@@ -27,7 +27,13 @@ export const rejectAction = (messageId: string) => api<Message>(`/ai/actions/${m
 
 // Smart Inbox
 export const listInbox = () => api<InboxItem[]>("/inbox");
-export const pollInbox = () => api<{ newCount?: number; pendingCount?: number; skipped?: string }>("/inbox/poll", { method: "POST" });
+export const pollInbox = () => api<{
+  newCount?: number;
+  pendingCount?: number;
+  skipped?: string;
+  processing?: boolean;
+  executionId?: string;
+}>("/inbox/poll", { method: "POST" });
 export const approveInboxItem = (id: string, reply?: string) =>
   api<InboxItem>(`/inbox/${id}/approve`, { method: "POST", body: reply === undefined ? {} : { reply } });
 export const dismissInboxItem = (id: string) => api<InboxItem>(`/inbox/${id}/dismiss`, { method: "POST" });

@@ -6,6 +6,7 @@ import {
   buildInboxApprovalInput,
   buildInboxApprovalRecord,
   buildInboxExecutionInput,
+  getInboxPollRunState,
   htmlToPlainText,
   loadStaleDraftingItems,
   parseSender,
@@ -94,6 +95,36 @@ test("busy approval restores pending state only for the claimed user's sending r
     ["user_id", "user-1"],
     ["status", "sending"],
   ]);
+});
+
+test("inbox poll reports a still-running execution as processing", () => {
+  assert.deepEqual(getInboxPollRunState({
+    id: "execution-1",
+    execution_status: "running",
+    error_message: null,
+  }), {
+    kind: "processing",
+    executionId: "execution-1",
+  });
+});
+
+test("inbox poll exposes the actual automation failure", () => {
+  assert.deepEqual(getInboxPollRunState({
+    id: "execution-1",
+    execution_status: "failed",
+    error_message: "Gmail API returned HTTP 403",
+  }), {
+    kind: "failed",
+    error: "Gmail API returned HTTP 403",
+  });
+});
+
+test("inbox poll proceeds to result processing only after success", () => {
+  assert.deepEqual(getInboxPollRunState({
+    id: "execution-1",
+    execution_status: "success",
+    error_message: null,
+  }), { kind: "success" });
 });
 
 class InboxQuery implements PromiseLike<{ data: unknown; error: null }> {
