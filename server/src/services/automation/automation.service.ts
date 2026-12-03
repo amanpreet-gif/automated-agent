@@ -19,6 +19,7 @@ export const updateAutomationSchema = createAutomationSchema.partial();
 export const executeSchema = z.object({ input: z.record(z.unknown()).optional() }).default({});
 
 const DUPLICATE_WINDOW_MS = 60_000;
+const STALE_EXECUTION_WINDOW_MS = 5 * 60_000;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export function buildAutomationWebhookBody(
@@ -74,7 +75,8 @@ export async function listLogs(db: SupabaseClient, automationId: string) {
 }
 
 async function finishLog(db: SupabaseClient, logId: string, patch: Partial<AutomationLog>) {
-  const { error } = await db.from("automation_logs").update(patch).eq("id", logId);
+  const { error } = await db.from("automation_logs").update(patch)
+    .eq("id", logId).eq("execution_status", "running");
   if (error) {
     console.error("[automation_logs]", error.message);
     throw new HttpError(500, "Could not update the automation execution record", "AUTOMATION_LOG_UPDATE_FAILED");
@@ -87,13 +89,26 @@ async function finishLog(db: SupabaseClient, logId: string, patch: Partial<Autom
  */
 export async function executeAutomation(
   db: SupabaseClient, userId: string, id: string, input: Record<string, unknown> = {},
+  dependencies: { webhook?: typeof callWebhook; configured?: boolean } = {},
 ): Promise<AutomationLog> {
   const automation = unwrap<Automation | null>(await db.from("automations").select("*").eq("id", id).maybeSingle());
   if (!automation) throw new HttpError(404, "Automation not found");
   if (automation.status !== "active") throw new HttpError(409, "Automation is disabled. Enable it first.", "AUTOMATION_DISABLED");
   if (!automation.webhook_reference) throw new HttpError(400, "This automation has no webhook reference", "NO_WEBHOOK");
-  if (!isN8nConfigured()) throw new HttpError(503, "n8n is not configured: set N8N_BASE_URL in server/.env", "N8N_NOT_CONFIGURED");
+  if (!(dependencies.configured ?? isN8nConfigured())) throw new HttpError(503, "n8n is not configured: set N8N_BASE_URL in server/.env", "N8N_NOT_CONFIGURED");
   validateMasterAutomationRequest(automation.webhook_reference, { payload: input });
+
+  // Expire abandoned runs so a missing callback cannot block retries indefinitely.
+  const staleCutoff = new Date(Date.now() - STALE_EXECUTION_WINDOW_MS).toISOString();
+  const { error: staleError } = await db.from("automation_logs")
+    .update({ execution_status: "failed", error_message: "No result was received from the workflow in time." })
+    .eq("automation_id", id)
+    .eq("execution_status", "running")
+    .lt("executed_at", staleCutoff);
+  if (staleError) {
+    console.error("[automation_logs]", staleError.message);
+    throw new HttpError(500, "Could not expire stale automation executions", "AUTOMATION_LOG_UPDATE_FAILED");
+  }
 
   // Duplicate-execution guard: refuse if one started in the last minute and has not finished.
   const since = new Date(Date.now() - DUPLICATE_WINDOW_MS).toISOString();
@@ -108,7 +123,7 @@ export async function executeAutomation(
   );
 
   try {
-    const result = await callWebhook(automation.webhook_reference, buildAutomationWebhookBody({
+    const result = await (dependencies.webhook ?? callWebhook)(automation.webhook_reference, buildAutomationWebhookBody({
       executionId: log.id,
       automationId: automation.id,
       automationName: automation.name,
@@ -125,7 +140,7 @@ export async function executeAutomation(
     }
 
     const accepted = typeof result.body === "object" && result.body !== null && (result.body as { status?: unknown }).status === "accepted";
-    if (accepted) {
+    if (automation.webhook_reference === "master-ai-automation" || accepted) {
       // n8n will report the final result through the callback endpoint.
       await logActivity(db, userId, "automation_executed", `Started "${automation.name}" (waiting for n8n result)`, "pending");
       return { ...log, execution_result: result.body };

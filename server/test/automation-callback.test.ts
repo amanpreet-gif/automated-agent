@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { HttpError } from "../src/utils/http";
-import { buildAutomationWebhookBody, recordCallback } from "../src/services/automation/automation.service";
+import { buildAutomationWebhookBody, executeAutomation, recordCallback } from "../src/services/automation/automation.service";
 import { GMAIL_CONNECTION_TEST_INPUT } from "../src/services/integrations/integrations.service";
 import { callWebhook, validateMasterAutomationRequest } from "../src/services/automation/n8n.service";
 
@@ -207,3 +207,174 @@ test("callback with a conflicting terminal status returns 409 and preserves the 
   assert.deepEqual(db.log.execution_result, { original: true });
   assert.equal(db.activityCount, 0);
 });
+
+test("master automation treats any successful webhook response as asynchronous", async () => {
+  const db = new ExecuteFake("master-ai-automation");
+  const result = await executeAutomation(dbClient(db), "user-1", "automation-1", {
+    action: "gmail_search",
+    query: "is:unread",
+  }, {
+    configured: true,
+    webhook: async () => ({ httpStatus: 200, ok: true, body: { success: true, message: "Master automation webhook received" } }),
+  });
+
+  assert.equal(result.execution_status, "running");
+  assert.deepEqual(result.execution_result, { success: true, message: "Master automation webhook received" });
+  assert.equal(db.finishUpdates.length, 0);
+  assert.equal(db.pendingActivities, 1);
+});
+
+test("non-master automation still finishes successfully for a normal 2xx response", async () => {
+  const db = new ExecuteFake("simple-webhook");
+  const result = await executeAutomation(dbClient(db), "user-1", "automation-1", {}, {
+    configured: true,
+    webhook: async () => ({ httpStatus: 200, ok: true, body: { success: true, message: "done" } }),
+  });
+
+  assert.equal(result.execution_status, "success");
+  assert.deepEqual(result.execution_result, { success: true, message: "done" });
+  assert.equal(db.finishUpdates.length, 1);
+  assert.deepEqual(db.finishUpdates[0].filters, [
+    ["id", executionId],
+    ["execution_status", "running"],
+  ]);
+});
+
+test("webhook finish cannot overwrite a result already recorded by the callback", async () => {
+  const db = new ExecuteFake("simple-webhook");
+  const callbackResult = { callback: true };
+  const result = await executeAutomation(dbClient(db), "user-1", "automation-1", {}, {
+    configured: true,
+    webhook: async () => {
+      db.log.execution_status = "success";
+      db.log.execution_result = callbackResult;
+      return { httpStatus: 200, ok: true, body: { acknowledgement: true } };
+    },
+  });
+
+  assert.equal(result.execution_status, "success");
+  assert.deepEqual(db.finishUpdates[0].filters, [
+    ["id", executionId],
+    ["execution_status", "running"],
+  ]);
+  assert.deepEqual(db.log.execution_result, callbackResult);
+});
+
+test("executeAutomation fails running logs older than five minutes before checking duplicates", async () => {
+  const db = new ExecuteFake("simple-webhook");
+  await executeAutomation(dbClient(db), "user-1", "automation-1", {}, {
+    configured: true,
+    webhook: async () => ({ httpStatus: 200, ok: true, body: { success: true } }),
+  });
+
+  assert.deepEqual(db.staleUpdate?.patch, {
+    execution_status: "failed",
+    error_message: "No result was received from the workflow in time.",
+  });
+  assert.deepEqual(db.staleUpdate?.filters.slice(0, 2), [
+    ["automation_id", "automation-1"],
+    ["execution_status", "running"],
+  ]);
+  assert.equal(db.staleUpdate?.filters[2][0], "executed_at");
+  assert.equal(db.staleUpdate?.operators[0], "lt");
+  assert.ok(Date.parse(db.staleUpdate?.filters[2][1] as string) <= Date.now() - 5 * 60_000 + 100);
+});
+
+class ExecuteFake {
+  readonly log: TestLog = {
+    id: executionId,
+    automation_id: "automation-1",
+    execution_status: "running",
+    execution_result: null,
+    error_message: null,
+    executed_at: new Date().toISOString(),
+    automations: { user_id: "user-1", name: "Test automation" },
+  };
+  readonly finishUpdates: Array<{ filters: Array<[string, unknown]>; patch: Partial<TestLog> }> = [];
+  pendingActivities = 0;
+  staleUpdate: { filters: Array<[string, unknown]>; patch: unknown; operators: string[] } | null = null;
+  private readonly webhookReference: string;
+
+  constructor(webhookReference: string) {
+    this.webhookReference = webhookReference;
+  }
+
+  from(table: string) {
+    if (table === "activity_logs") {
+      return {
+        insert: async (value: { status?: string }) => {
+          if (value.status === "pending") this.pendingActivities += 1;
+          return { error: null };
+        },
+      };
+    }
+    return new ExecuteQuery(this, table);
+  }
+}
+
+class ExecuteQuery implements PromiseLike<{ data: unknown; error: null }> {
+  private operation: "select" | "update" | "insert" = "select";
+  private patch: unknown;
+  private filters: Array<[string, unknown]> = [];
+  private operators: string[] = [];
+
+  constructor(private readonly db: ExecuteFake, private readonly table: string) {}
+
+  select() { return this; }
+  update(patch: unknown) { this.operation = "update"; this.patch = patch; return this; }
+  insert() { this.operation = "insert"; return this; }
+  eq(field: string, value: unknown) { this.filters.push([field, value]); return this; }
+  gte(field: string, value: unknown) { this.operators.push("gte"); this.filters.push([field, value]); return this; }
+  lt(field: string, value: unknown) { this.operators.push("lt"); this.filters.push([field, value]); return this; }
+  limit() { return this; }
+
+  async maybeSingle(): Promise<{ data: unknown; error: null }> {
+    if (this.table === "automations") {
+      return {
+        data: {
+          id: "automation-1",
+          user_id: "user-1",
+          name: "Test automation",
+          status: "active",
+          webhook_reference: this.db["webhookReference"],
+        },
+        error: null,
+      };
+    }
+    return { data: null, error: null };
+  }
+
+  async single(): Promise<{ data: unknown; error: null }> {
+    if (this.operation === "insert") {
+      return { data: { ...this.db.log }, error: null };
+    }
+    return { data: null, error: null };
+  }
+
+  then<TResult1 = { data: unknown; error: null }, TResult2 = never>(
+    onfulfilled?: ((value: { data: unknown; error: null }) => TResult1 | PromiseLike<TResult1>) | null,
+    onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
+  ): PromiseLike<TResult1 | TResult2> {
+    return Promise.resolve(this.execute()).then(onfulfilled, onrejected);
+  }
+
+  private execute(): { data: unknown; error: null } {
+    if (this.table !== "automation_logs") return { data: [], error: null };
+    if (this.operation === "update") {
+      if (this.filters.some(([field]) => field === "executed_at")) {
+        this.db.staleUpdate = { filters: [...this.filters], patch: this.patch, operators: [...this.operators] };
+      } else if (this.filters.some(([field]) => field === "id")) {
+        this.db.finishUpdates.push({
+          filters: [...this.filters],
+          patch: this.patch as Partial<TestLog>,
+        });
+        const requiresRunning = this.filters.some(([field, value]) => field === "execution_status" && value === "running");
+        if (requiresRunning && this.db.log.execution_status === "running") {
+          Object.assign(this.db.log, this.patch);
+        }
+      }
+      return { data: null, error: null };
+    }
+    return { data: [], error: null };
+  }
+}
