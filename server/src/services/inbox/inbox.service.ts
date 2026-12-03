@@ -420,6 +420,7 @@ export async function approveInboxItem(
     if (error instanceof HttpError && error.code === "ALREADY_RUNNING") {
       return restorePendingAfterBusy(admin, user.id, id);
     }
+    console.error("[inbox] approve failed", error instanceof HttpError ? error.code : "UNKNOWN", error instanceof Error ? error.message.slice(0, 200) : "non-error");
     return updateInboxStatus(admin, user.id, id, {
       status: "failed",
       error_message: getErrorMessage(error, "Could not send the approved reply."),
