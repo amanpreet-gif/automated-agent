@@ -185,6 +185,26 @@ body {
 .dark .liquid-glass::before { opacity: .16; }
 .dark .liquid-glass::after,
 .dark .liquid-glass-control::after { opacity: .32; }
+.modal-backdrop {
+  background: rgba(31, 39, 54, .26);
+  -webkit-backdrop-filter: blur(5px);
+  backdrop-filter: blur(5px);
+}
+.dark .modal-backdrop { background: rgba(0, 0, 0, .68); }
+.liquid-glass.liquid-glass-dialog {
+  background-color: rgba(246, 248, 251, .96);
+  -webkit-backdrop-filter: blur(10px) saturate(115%);
+  backdrop-filter: blur(10px) saturate(115%);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.82),
+    0 24px 80px rgba(20,25,36,.28);
+}
+.dark .liquid-glass.liquid-glass-dialog {
+  background-color: rgba(25, 26, 31, .96);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.15),
+    0 24px 80px rgba(0,0,0,.52);
+}
 @media (hover: hover) and (pointer: fine) {
   .liquid-glass-interactive:hover {
     transform: perspective(1200px) rotateX(var(--glass-rotate-x)) rotateY(var(--glass-rotate-y)) translateY(-2px);

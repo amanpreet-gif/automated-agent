@@ -186,11 +186,11 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-ink/50 p-4" onMouseDown={onClose}>
+    <div className="modal-backdrop fixed inset-0 z-50 grid place-items-center p-4" onMouseDown={onClose}>
       <div role="dialog" aria-modal="true" aria-label={title} onMouseDown={(e) => e.stopPropagation()}
         onPointerMove={trackGlassPointer}
         onPointerLeave={resetGlassPointer}
-        className="liquid-glass max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-line bg-surface p-6 shadow-[0_30px_100px_rgba(0,0,0,.45)] backdrop-blur-2xl">
+        className="liquid-glass liquid-glass-dialog max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-line p-6 shadow-[0_30px_100px_rgba(0,0,0,.45)]">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="font-display text-xl font-semibold">{title}</h2>
           <button onClick={onClose} aria-label="Close" className="rounded-md p-1 text-muted hover:bg-accent-soft"><X className="size-5" /></button>
