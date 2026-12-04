@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { Badge, Button, Card, EmptyState, ErrorNote, PageHeader, Spinner } from "../components/ui";
+import { Badge, Button, Card, EmptyState, ErrorNote, PageHeader, Spinner, resetGlassPointer, trackGlassPointer } from "../components/ui";
 import { useNotifications } from "../hooks/useNotifications";
 import { markNotificationRead } from "../services/endpoints";
 
@@ -27,11 +27,12 @@ export default function Notifications() {
       {loading ? <Spinner label="Loading notifications" /> : notifications.length === 0 ? (
         <EmptyState title="No notifications" hint="Inbox follow-up reminders and other updates will appear here." />
       ) : (
-        <Card className="divide-y divide-line !p-0">
+        <Card glass={false} className="space-y-2 !border-0 !bg-transparent !p-0">
           {notifications.map((notification) => {
             const inboxFollowUp = notification.metadata.type === "inbox_follow_up";
             return (
-              <article key={notification.id} className="flex flex-wrap items-start gap-3 px-5 py-4">
+              <article key={notification.id} onPointerMove={trackGlassPointer} onPointerLeave={resetGlassPointer}
+                className="liquid-glass liquid-glass-interactive flex flex-wrap items-start gap-3 rounded-xl border border-line bg-surface/45 px-5 py-4">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="text-sm font-semibold">{notification.title}</h2>

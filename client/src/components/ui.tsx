@@ -1,24 +1,51 @@
 import { Loader2, TriangleAlert, X } from "lucide-react";
-import { useEffect, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useEffect, type ButtonHTMLAttributes, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 export const cx = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(" ");
 
 type Variant = "primary" | "secondary" | "ghost" | "danger";
 const variants: Record<Variant, string> = {
-  primary: "bg-accent text-accent-ink hover:opacity-90",
-  secondary: "border border-line bg-surface text-ink hover:bg-accent-soft",
+  primary: "liquid-glass-control border border-line bg-accent-soft text-accent hover:border-accent/25 hover:bg-accent-soft",
+  secondary: "liquid-glass-control border border-line bg-surface/60 text-ink hover:border-line hover:bg-surface/80",
   ghost: "text-muted hover:bg-accent-soft hover:text-ink",
-  danger: "border border-danger/40 text-danger hover:bg-danger/10",
+  danger: "border border-danger/40 bg-danger/5 text-danger hover:bg-danger/10",
 };
+
+export function trackGlassPointer(event: ReactPointerEvent<HTMLElement>) {
+  if (event.pointerType !== "mouse" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const bounds = event.currentTarget.getBoundingClientRect();
+  const x = (event.clientX - bounds.left) / Math.max(bounds.width, 1);
+  const y = (event.clientY - bounds.top) / Math.max(bounds.height, 1);
+  event.currentTarget.style.setProperty("--glass-x", `${x * 100}%`);
+  event.currentTarget.style.setProperty("--glass-y", `${y * 100}%`);
+  event.currentTarget.style.setProperty("--glass-rotate-x", `${(0.5 - y) * 2.4}deg`);
+  event.currentTarget.style.setProperty("--glass-rotate-y", `${(x - 0.5) * 2.4}deg`);
+}
+
+export function resetGlassPointer(event: ReactPointerEvent<HTMLElement>) {
+  event.currentTarget.style.removeProperty("--glass-x");
+  event.currentTarget.style.removeProperty("--glass-y");
+  event.currentTarget.style.removeProperty("--glass-rotate-x");
+  event.currentTarget.style.removeProperty("--glass-rotate-y");
+}
 
 export function Button({ variant = "primary", loading, className, children, disabled, ...rest }:
   ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; loading?: boolean }) {
+  const { onPointerMove, onPointerLeave, ...buttonProps } = rest;
   return (
     <button
-      {...rest}
+      {...buttonProps}
       disabled={disabled || loading}
+      onPointerMove={(event) => {
+        trackGlassPointer(event);
+        onPointerMove?.(event);
+      }}
+      onPointerLeave={(event) => {
+        resetGlassPointer(event);
+        onPointerLeave?.(event);
+      }}
       className={cx(
-        "inline-flex items-center justify-center gap-2 rounded-md px-3.5 py-2 text-sm font-medium transition-colors",
+        "inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2.5 text-sm font-semibold transition-all",
         "disabled:cursor-not-allowed disabled:opacity-50", variants[variant], className,
       )}
     >
@@ -28,8 +55,33 @@ export function Button({ variant = "primary", loading, className, children, disa
   );
 }
 
-export function Card({ className, children }: { className?: string; children: ReactNode }) {
-  return <section className={cx("rounded-lg border border-line bg-surface p-5", className)}>{children}</section>;
+export function Card({
+  className,
+  children,
+  interactive = false,
+  glass = true,
+}: {
+  className?: string;
+  children: ReactNode;
+  interactive?: boolean;
+  glass?: boolean;
+}) {
+  return (
+    <section
+      onPointerMove={glass && interactive ? trackGlassPointer : undefined}
+      onPointerLeave={glass && interactive ? resetGlassPointer : undefined}
+      className={cx(
+        "rounded-xl border border-line p-5",
+        glass
+          ? "liquid-glass bg-surface/45 shadow-[0_10px_28px_rgba(0,0,0,.10)]"
+          : "bg-surface/15",
+        glass && interactive && "liquid-glass-interactive",
+        className,
+      )}
+    >
+      {children}
+    </section>
+  );
 }
 
 type Tone = "neutral" | "ok" | "warn" | "danger" | "accent";
@@ -41,7 +93,7 @@ const tones: Record<Tone, string> = {
   accent: "bg-accent-soft text-accent",
 };
 export function Badge({ tone = "neutral", children }: { tone?: Tone; children: ReactNode }) {
-  return <span className={cx("inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium", tones[tone])}>{children}</span>;
+  return <span className={cx("inline-flex items-center rounded-full border border-current/10 px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[0.08em]", tones[tone])}>{children}</span>;
 }
 
 export function Spinner({ label = "Loading" }: { label?: string }) {
@@ -85,7 +137,7 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
 }
 
 export const inputClass =
-  "w-full rounded-md border border-line bg-bg px-3 py-2 text-sm text-ink placeholder:text-muted focus:border-accent";
+  "w-full rounded-lg border border-line bg-bg px-3.5 py-2.5 text-sm text-ink placeholder:text-muted focus:border-accent";
 
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
@@ -117,7 +169,9 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-ink/50 p-4" onMouseDown={onClose}>
       <div role="dialog" aria-modal="true" aria-label={title} onMouseDown={(e) => e.stopPropagation()}
-        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg border border-line bg-surface p-6">
+        onPointerMove={trackGlassPointer}
+        onPointerLeave={resetGlassPointer}
+        className="liquid-glass max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-line bg-surface p-6 shadow-[0_30px_100px_rgba(0,0,0,.45)] backdrop-blur-2xl">
         <div className="mb-4 flex items-center justify-between">
           <h2 className="font-display text-xl font-semibold">{title}</h2>
           <button onClick={onClose} aria-label="Close" className="rounded-md p-1 text-muted hover:bg-accent-soft"><X className="size-5" /></button>

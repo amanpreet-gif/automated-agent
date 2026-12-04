@@ -38,7 +38,7 @@ export default function Integrations() {
       {loading ? <Spinner label="Loading integrations" /> : error ? <ErrorNote message={error} onRetry={reload} /> : (
         <div className="grid gap-4 sm:grid-cols-2">
           {(data ?? []).map((i) => (
-            <Card key={i.provider} className="flex flex-col">
+            <Card key={i.provider} interactive className="flex flex-col">
               <div className="flex items-start justify-between gap-3">
                 <p className="font-display text-lg font-semibold">{i.name}</p>
                 <Badge tone={TONE[i.connection_status]}>{i.connection_status}</Badge>

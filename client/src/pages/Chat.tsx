@@ -1,6 +1,6 @@
 import { Check, Mic, Send, Square, Volume2, VolumeX, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Badge, Button, ErrorNote, Spinner, cx } from "../components/ui";
+import { Badge, Button, ErrorNote, Spinner, cx, resetGlassPointer, trackGlassPointer } from "../components/ui";
 import { useResource } from "../hooks/useResource";
 import { canSpeak, useVoice, voiceMode } from "../hooks/useVoice";
 import { approveAction, getConversation, getProfile, listConversations, rejectAction, sendChat } from "../services/endpoints";
@@ -143,8 +143,8 @@ export default function Chat() {
   }
 
   return (
-    <div className="mx-auto grid h-[calc(100vh-7rem)] max-w-6xl gap-4 md:grid-cols-[14rem_1fr]">
-      <aside className="hidden overflow-y-auto rounded-lg border border-line bg-surface p-3 md:block">
+    <div className="mx-auto grid h-[calc(100vh-7rem)] max-w-6xl gap-4 md:grid-cols-[15rem_1fr]">
+      <aside className="hidden overflow-y-auto rounded-xl border border-line bg-surface/35 p-3 md:block">
         <Button variant="secondary" className="mb-3 w-full" onClick={newChat}>New conversation</Button>
         {convs.loading ? <Spinner /> : (convs.data ?? []).length === 0 ? <p className="px-1 text-sm text-muted">No conversations yet.</p> : (
           <ul className="space-y-1">
@@ -157,7 +157,7 @@ export default function Chat() {
         )}
       </aside>
 
-      <div className="flex min-h-0 flex-col rounded-lg border border-line bg-surface">
+      <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-line bg-surface/25">
         <div className="flex-1 space-y-4 overflow-y-auto p-5" aria-live="polite">
           {messages.length === 0 && !sending && (
             <div className="grid h-full place-items-center text-center">
@@ -169,7 +169,15 @@ export default function Chat() {
           )}
           {messages.map((m) => (
             <div key={m.id} className={cx("flex", m.role === "user" ? "justify-end" : "justify-start")}>
-              <div className={cx("max-w-[85%] rounded-lg px-4 py-2.5 text-sm", m.role === "user" ? "bg-accent text-accent-ink" : "border border-line bg-bg")}>
+              <div
+                onPointerMove={m.role === "assistant" ? trackGlassPointer : undefined}
+                onPointerLeave={m.role === "assistant" ? resetGlassPointer : undefined}
+                className={cx(
+                  "max-w-[85%] rounded-2xl px-4 py-3 text-sm",
+                  m.role === "user"
+                    ? "rounded-br-md bg-accent-soft text-ink"
+                    : "liquid-glass liquid-glass-interactive rounded-bl-md border border-line bg-surface/55 shadow-[0_8px_24px_rgba(0,0,0,.10)]",
+                )}>
                 <p className="whitespace-pre-wrap">{m.content}</p>
                 {m.role === "assistant" && (
                   <>
@@ -184,7 +192,8 @@ export default function Chat() {
           <div ref={bottom} />
         </div>
 
-        <div className="space-y-2 border-t border-line p-4">
+        <div onPointerMove={trackGlassPointer} onPointerLeave={resetGlassPointer}
+          className="liquid-glass liquid-glass-interactive mx-3 mb-3 space-y-2 rounded-xl border border-line bg-surface/50 p-3 sm:mx-4 sm:mb-4 sm:p-4">
           {error && <ErrorNote message={error} />}
           {voice.error && <ErrorNote message={voice.error} />}
           {voice.listening && <p className="text-sm text-danger" role="status">Listening… {voice.interim}</p>}

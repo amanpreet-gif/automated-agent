@@ -1,7 +1,7 @@
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router-dom";
-import { Badge, Button, Card, EmptyState, ErrorNote, Field, Modal, PageHeader, Spinner, cx, inputClass } from "../components/ui";
+import { Badge, Button, Card, EmptyState, ErrorNote, Field, Modal, PageHeader, Spinner, cx, inputClass, resetGlassPointer, trackGlassPointer } from "../components/ui";
 import { useResource } from "../hooks/useResource";
 import { createTask, deleteTask, listTasks, updateTask } from "../services/endpoints";
 import type { Priority, Task, TaskInput, TaskStatus } from "../types";
@@ -101,11 +101,12 @@ export default function Tasks() {
           <EmptyState title={filter === "all" ? "No tasks yet" : `No ${STATUS_LABEL[filter as TaskStatus].toLowerCase()} tasks`}
             hint="Create a task to start tracking your work." action={<Button onClick={() => setCreating(true)}>Create a task</Button>} />
         ) : (
-          <Card className="divide-y divide-line !p-0">
+          <Card glass={false} className="space-y-2 !border-0 !bg-transparent !p-0">
             {tasks.map((t) => {
               const due = dueLabel(t.due_date);
               return (
-                <div key={t.id} className="flex flex-wrap items-center gap-3 px-5 py-4">
+                <div key={t.id} onPointerMove={trackGlassPointer} onPointerLeave={resetGlassPointer}
+                  className="liquid-glass liquid-glass-interactive flex flex-wrap items-center gap-3 rounded-xl border border-line/70 px-4 py-4">
                   <div className="min-w-0 flex-1">
                     <p className={cx("font-medium", t.status === "completed" && "text-muted line-through")}>{t.title}</p>
                     {t.description && <p className="mt-0.5 line-clamp-2 text-sm text-muted">{t.description}</p>}

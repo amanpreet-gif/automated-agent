@@ -1,6 +1,6 @@
 import { ArrowRight, Bot, MessageSquare, Plus, Workflow } from "lucide-react";
 import { Link } from "react-router-dom";
-import { Badge, Card, EmptyState, ErrorNote, PageHeader, Spinner } from "../components/ui";
+import { Badge, Card, EmptyState, ErrorNote, PageHeader, Spinner, resetGlassPointer, trackGlassPointer } from "../components/ui";
 import { useAuth } from "../contexts/AuthContext";
 import { useResource } from "../hooks/useResource";
 import { getDashboard } from "../services/endpoints";
@@ -26,9 +26,10 @@ export default function Dashboard() {
 
   return (
     <div className="mx-auto max-w-6xl">
-      <PageHeader title={`Welcome back, ${name}`} subtitle="Here is where your work and automations stand right now." />
+      <PageHeader title={`Welcome back, ${name}`} subtitle="COMMAND OVERVIEW · Your work and automations in real time." />
 
-      <div className="mb-6 flex flex-wrap items-center gap-3 rounded-lg border border-line bg-surface p-4">
+      <div onPointerMove={trackGlassPointer} onPointerLeave={resetGlassPointer}
+        className="liquid-glass liquid-glass-interactive mb-6 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface/45 p-4">
         <Bot className="size-5 text-accent" aria-hidden />
         <div className="flex-1">
           <p className="text-sm font-medium">AI assistant</p>
@@ -43,17 +44,18 @@ export default function Dashboard() {
         {[
           { label: "Total tasks", value: tasks.total }, { label: "Pending", value: tasks.pending },
           { label: "Completed", value: tasks.completed }, { label: "Active automations", value: data.activeAutomations },
-        ].map((s) => (
-          <Card key={s.label}>
-            <p className="text-sm text-muted">{s.label}</p>
-            <p className="mt-1 font-display text-4xl font-bold">{s.value}</p>
+        ].map((s, index) => (
+          <Card key={s.label} interactive className={`relative overflow-hidden !p-4 ${index === 0 ? "border-accent/20" : ""}`}>
+            <div className="absolute right-0 top-0 h-12 w-px bg-gradient-to-b from-accent/35 to-transparent" />
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">{s.label}</p>
+            <p className="mt-2 font-display text-4xl font-bold">{s.value}</p>
           </Card>
         ))}
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr]">
         <div className="space-y-6">
-          <Card>
+          <Card interactive>
             <h2 className="font-display text-lg font-semibold">Task progress</h2>
             {tasks.total === 0 ? (
               <p className="mt-3 text-sm text-muted">No tasks yet. Create one or ask the assistant to.</p>
@@ -72,7 +74,7 @@ export default function Dashboard() {
             )}
           </Card>
 
-          <Card>
+          <Card interactive>
             <div className="flex items-center justify-between">
               <h2 className="font-display text-lg font-semibold">Recent activity</h2>
               <Link to="/activity" className="flex items-center gap-1 text-sm text-accent">View all <ArrowRight className="size-3.5" /></Link>
@@ -96,7 +98,7 @@ export default function Dashboard() {
         </div>
 
         <div className="space-y-6">
-          <Card>
+          <Card interactive>
             <h2 className="font-display text-lg font-semibold">Upcoming reminders</h2>
             {data.reminders.length === 0 ? (
               <p className="mt-3 text-sm text-muted">Nothing due in the next 7 days.</p>
@@ -115,7 +117,7 @@ export default function Dashboard() {
             )}
           </Card>
 
-          <Card>
+          <Card interactive>
             <div className="flex items-center justify-between">
               <h2 className="font-display text-lg font-semibold">Integrations</h2>
               <Link to="/integrations" className="text-sm text-accent">Manage</Link>
@@ -129,12 +131,12 @@ export default function Dashboard() {
             </ul>
           </Card>
 
-          <Card>
+          <Card glass={false} className="!border-0 !bg-transparent !p-0">
             <h2 className="font-display text-lg font-semibold">Quick actions</h2>
             <div className="mt-3 grid gap-2">
-              <Link to="/chat" className="flex items-center gap-2 rounded-md border border-line px-3 py-2 text-sm hover:bg-accent-soft"><MessageSquare className="size-4 text-accent" /> Ask the assistant</Link>
-              <Link to="/tasks?new=1" className="flex items-center gap-2 rounded-md border border-line px-3 py-2 text-sm hover:bg-accent-soft"><Plus className="size-4 text-accent" /> Add a task</Link>
-              <Link to="/automations" className="flex items-center gap-2 rounded-md border border-line px-3 py-2 text-sm hover:bg-accent-soft"><Workflow className="size-4 text-accent" /> Run an automation</Link>
+              <Link to="/chat" onPointerMove={trackGlassPointer} onPointerLeave={resetGlassPointer} className="liquid-glass-control flex items-center gap-2 rounded-lg border border-line/80 bg-surface/35 px-3 py-2.5 text-sm text-muted hover:text-ink"><MessageSquare className="size-4 text-accent" /> Ask the assistant</Link>
+              <Link to="/tasks?new=1" onPointerMove={trackGlassPointer} onPointerLeave={resetGlassPointer} className="liquid-glass-control flex items-center gap-2 rounded-lg border border-line/80 bg-surface/35 px-3 py-2.5 text-sm text-muted hover:text-ink"><Plus className="size-4 text-accent" /> Add a task</Link>
+              <Link to="/automations" onPointerMove={trackGlassPointer} onPointerLeave={resetGlassPointer} className="liquid-glass-control flex items-center gap-2 rounded-lg border border-line/80 bg-surface/35 px-3 py-2.5 text-sm text-muted hover:text-ink"><Workflow className="size-4 text-accent" /> Run an automation</Link>
             </div>
           </Card>
         </div>

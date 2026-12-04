@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Badge, Card, EmptyState, ErrorNote, PageHeader, Spinner, cx } from "../components/ui";
+import { Badge, Card, EmptyState, ErrorNote, PageHeader, Spinner, cx, resetGlassPointer, trackGlassPointer } from "../components/ui";
 import { useResource } from "../hooks/useResource";
 import { listActivity } from "../services/endpoints";
 import { ACTION_LABELS, formatDateTime } from "../utils/format";
@@ -22,9 +22,10 @@ export default function Activity() {
       </div>
       {loading ? <Spinner label="Loading activity" /> : error ? <ErrorNote message={error} onRetry={reload} /> :
         !data || data.length === 0 ? <EmptyState title="No activity yet" hint="Chat with the assistant or run an automation and it will show up here." /> : (
-          <Card className="divide-y divide-line !p-0">
+          <Card glass={false} className="space-y-2 !border-0 !bg-transparent !p-0">
             {data.map((a) => (
-              <div key={a.id} className="flex items-start gap-4 px-5 py-3.5">
+              <div key={a.id} onPointerMove={trackGlassPointer} onPointerLeave={resetGlassPointer}
+                className="liquid-glass liquid-glass-interactive flex items-start gap-4 rounded-xl border border-line bg-surface/45 px-5 py-3.5">
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium">{ACTION_LABELS[a.action] ?? a.action}</p>
                   <p className="break-words text-sm text-muted">{a.description}</p>

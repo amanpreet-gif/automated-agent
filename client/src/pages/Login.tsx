@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Navigate } from "react-router-dom";
-import { Button, ErrorNote, Field, inputClass } from "../components/ui";
+import { Button, ErrorNote, Field, inputClass, resetGlassPointer, trackGlassPointer } from "../components/ui";
 import { useAuth } from "../contexts/AuthContext";
 import { supabaseConfigured } from "../services/supabase";
 
@@ -31,16 +31,24 @@ export default function Login() {
   }
 
   return (
-    <div className="grid min-h-screen place-items-center px-4">
-      <div className="w-full max-w-sm">
-        <h1 className="font-display text-4xl font-bold tracking-tight">Agent</h1>
-        <p className="mb-8 mt-1 text-sm text-muted">Tell it what to do. Approve what it plans. It handles the rest.</p>
+    <div className="relative grid min-h-screen place-items-center overflow-hidden px-4 py-10">
+      <div className="pointer-events-none absolute -left-24 top-1/4 size-72 rounded-full bg-accent/5 blur-[100px]" />
+      <div className="pointer-events-none absolute -right-20 bottom-1/4 size-80 rounded-full bg-[#536dfe]/5 blur-[110px]" />
+      <div className="relative w-full max-w-md">
+        <div className="mb-8 text-center">
+          <div className="mx-auto mb-4 grid size-12 place-items-center rounded-2xl border border-accent/40 bg-accent-soft shadow-[0_0_40px_var(--accent-soft)]">
+            <span className="size-3 rotate-45 rounded-[4px] bg-accent shadow-[0_0_18px_var(--accent)]" />
+          </div>
+          <h1 className="font-display text-3xl font-bold tracking-[0.12em]">NEXUS</h1>
+          <p className="mt-2 text-sm text-muted">Your personal AI command center</p>
+        </div>
 
         {!supabaseConfigured && (
           <div className="mb-4"><ErrorNote message="Supabase is not configured. Copy client/.env.example to client/.env, fill in both values, then restart npm run dev." /></div>
         )}
 
-        <form onSubmit={submit} className="space-y-4 rounded-lg border border-line bg-surface p-6">
+        <form onSubmit={submit} onPointerMove={trackGlassPointer} onPointerLeave={resetGlassPointer}
+          className="liquid-glass liquid-glass-interactive space-y-4 rounded-2xl border border-line bg-surface p-6 shadow-[0_24px_80px_rgba(0,0,0,.24)]">
           <h2 className="font-display text-xl font-semibold">{mode === "in" ? "Sign in" : "Create your account"}</h2>
           {mode === "up" && <Field label="Full name"><input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" /></Field>}
           <Field label="Email"><input className={inputClass} type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" /></Field>

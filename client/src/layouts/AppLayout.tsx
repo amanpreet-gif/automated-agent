@@ -3,7 +3,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
-import { cx } from "../components/ui";
+import { cx, resetGlassPointer, trackGlassPointer } from "../components/ui";
 import { useAuth } from "../contexts/AuthContext";
 import { useTheme } from "../contexts/ThemeContext";
 import { useInbox } from "../hooks/useInbox";
@@ -34,16 +34,28 @@ export default function AppLayout() {
 
   const sidebar = (
     <div className="flex h-full flex-col">
-      <div className="px-5 pb-4 pt-6">
-        <p className="font-display text-2xl font-bold tracking-tight">Agent</p>
-        <p className="text-xs text-muted">Your automation assistant</p>
+      <div className="px-5 pb-6 pt-6">
+        <div className="mb-2 flex items-center gap-3">
+          <div className="grid size-9 place-items-center rounded-xl border border-accent/40 bg-accent-soft text-accent shadow-[0_0_24px_var(--accent-soft)]">
+            <span className="size-2.5 rotate-45 rounded-[3px] bg-accent shadow-[0_0_14px_var(--accent)]" />
+          </div>
+          <div>
+            <p className="font-display text-xl font-bold tracking-[0.02em]">NEXUS</p>
+            <p className="text-[10px] uppercase tracking-[0.22em] text-muted">AI command</p>
+          </div>
+        </div>
       </div>
-      <nav className="flex-1 space-y-0.5 px-3" aria-label="Main">
+      <div className="mx-4 mb-4 flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-[11px] uppercase tracking-[0.12em] text-muted">
+        <span className="size-1.5 rounded-full bg-ok shadow-[0_0_10px_var(--ok)]" /> Systems nominal
+      </div>
+      <nav className="flex-1 space-y-1 px-3" aria-label="Main">
         {NAV.map(({ to, label, icon: Icon, end }) => (
           <NavLink key={to} to={to} end={end} onClick={() => setOpen(false)}
+            onPointerMove={trackGlassPointer}
+            onPointerLeave={resetGlassPointer}
             className={({ isActive }) => cx(
-              "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors",
-              isActive ? "bg-accent-soft text-accent" : "text-muted hover:bg-accent-soft/60 hover:text-ink",
+              "relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all",
+              isActive ? "liquid-glass-control border border-accent/20 bg-accent-soft text-accent shadow-[inset_3px_0_0_var(--accent)]" : "text-muted hover:translate-x-0.5 hover:bg-accent-soft/50 hover:text-ink",
             )}>
             <Icon className="size-4" aria-hidden /> {label}
             {to === "/inbox" && inbox.pendingCount > 0 && (
@@ -69,24 +81,24 @@ export default function AppLayout() {
   );
 
   return (
-    <div className="min-h-screen md:grid md:grid-cols-[15rem_1fr]">
-      <aside className="sticky top-0 hidden h-screen border-r border-line bg-surface md:block">{sidebar}</aside>
+    <div className="min-h-screen md:grid md:grid-cols-[16rem_1fr]">
+      <aside className="sticky top-0 hidden h-screen border-r border-line bg-surface/40 backdrop-blur-sm md:block">{sidebar}</aside>
 
-      <div className="flex items-center justify-between border-b border-line bg-surface px-4 py-3 md:hidden">
-        <p className="font-display text-xl font-bold">Agent</p>
+      <div className="flex items-center justify-between border-b border-line bg-surface/90 px-4 py-3 backdrop-blur-xl md:hidden">
+        <p className="font-display text-lg font-bold tracking-[0.08em]">NEXUS</p>
         <button onClick={() => setOpen(true)} aria-label="Open menu" className="rounded-md p-1.5 hover:bg-accent-soft"><Menu className="size-5" /></button>
       </div>
       {open && (
         <div className="fixed inset-0 z-40 md:hidden" onClick={() => setOpen(false)}>
           <div className="absolute inset-0 bg-ink/50" />
-          <aside className="relative h-full w-64 bg-surface" onClick={(e) => e.stopPropagation()}>
+          <aside className="relative h-full w-64 border-r border-line bg-surface/90 backdrop-blur-sm" onClick={(e) => e.stopPropagation()}>
             <button onClick={() => setOpen(false)} aria-label="Close menu" className="absolute right-3 top-4 rounded-md p-1.5 hover:bg-accent-soft"><X className="size-5" /></button>
             {sidebar}
           </aside>
         </div>
       )}
 
-      <main className="min-w-0 px-4 py-6 md:px-8 md:py-8">
+      <main className="min-w-0 px-4 py-6 md:px-8 md:py-8 lg:px-10">
         <Outlet context={inbox} />
       </main>
     </div>

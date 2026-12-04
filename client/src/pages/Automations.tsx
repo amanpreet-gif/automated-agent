@@ -170,7 +170,7 @@ export default function Automations() {
         ) : (
           <div className="space-y-4">
             {data.map((a) => (
-              <Card key={a.id} className="!p-0">
+              <Card key={a.id} interactive className="!p-0">
                 <div className="flex flex-wrap items-center gap-3 p-5">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
