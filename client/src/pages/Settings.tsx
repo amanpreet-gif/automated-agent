@@ -1,6 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Moon, Sun } from "lucide-react";
-import { Badge, Button, Card, ErrorNote, Field, PageHeader, Spinner, Toggle, inputClass } from "../components/ui";
+import { Badge, Button, Card, ErrorNote, Field, PageHeader, Spinner, ThemeToggle, Toggle, inputClass } from "../components/ui";
 import { useTheme } from "../contexts/ThemeContext";
 import { useResource } from "../hooks/useResource";
 import { getHealth, getProfile, saveProfile } from "../services/endpoints";
@@ -59,26 +58,7 @@ export default function Settings() {
             <h2 className="font-display text-lg font-semibold">Appearance</h2>
             <p className="mt-1 text-sm text-muted">Choose the lighting for your command center.</p>
           </div>
-          <div className="flex gap-2" role="group" aria-label="Color theme">
-            <Button
-              type="button"
-              variant={theme === "light" ? "primary" : "secondary"}
-              aria-pressed={theme === "light"}
-              onClick={() => setTheme("light")}
-              className="min-w-28"
-            >
-              <Sun className="size-4" aria-hidden /> Light
-            </Button>
-            <Button
-              type="button"
-              variant={theme === "dark" ? "primary" : "secondary"}
-              aria-pressed={theme === "dark"}
-              onClick={() => setTheme("dark")}
-              className="min-w-28"
-            >
-              <Moon className="size-4" aria-hidden /> Dark
-            </Button>
-          </div>
+          <ThemeToggle isDark={theme === "dark"} onChange={(enabled) => setTheme(enabled ? "dark" : "light")} />
         </div>
       </Card>
 

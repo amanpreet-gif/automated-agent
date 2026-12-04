@@ -1,9 +1,9 @@
 import {
-  Bell, History, Inbox as InboxIcon, LayoutDashboard, ListChecks, LogOut, Menu, MessageSquare, Moon, Plug, Settings, Sun, Workflow, X,
+  Bell, History, Inbox as InboxIcon, LayoutDashboard, ListChecks, LogOut, Menu, MessageSquare, Plug, Settings, Workflow, X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
-import { cx, resetGlassPointer, trackGlassPointer } from "../components/ui";
+import { cx, resetGlassPointer, ThemeToggle, trackGlassPointer } from "../components/ui";
 import { useAuth } from "../contexts/AuthContext";
 import { useTheme } from "../contexts/ThemeContext";
 import { useInbox } from "../hooks/useInbox";
@@ -23,7 +23,7 @@ const NAV = [
 
 export default function AppLayout() {
   const { user, signOut } = useAuth();
-  const { theme, toggle } = useTheme();
+  const { theme, set: setTheme } = useTheme();
   const inbox = useInbox();
   const notifications = useNotifications();
   const [open, setOpen] = useState(false);
@@ -48,7 +48,7 @@ export default function AppLayout() {
       <div className="mx-4 mb-4 flex items-center gap-2 rounded-lg border border-line px-3 py-2 text-[11px] uppercase tracking-[0.12em] text-muted">
         <span className="size-1.5 rounded-full bg-ok shadow-[0_0_10px_var(--ok)]" /> Systems nominal
       </div>
-      <nav className="flex-1 space-y-1 px-3" aria-label="Main">
+      <nav className="flex flex-1 flex-col space-y-1" aria-label="Main">
         {NAV.map(({ to, label, icon: Icon, end }) => (
           <NavLink key={to} to={to} end={end} onClick={() => setOpen(false)}
             onPointerMove={trackGlassPointer}
@@ -66,14 +66,15 @@ export default function AppLayout() {
             )}
           </NavLink>
         ))}
+        <div className="mt-auto border-t border-line/70 pt-1">
+          <div className="flex justify-center rounded-lg px-3 py-2">
+            <ThemeToggle isDark={theme === "dark"} onChange={(enabled) => setTheme(enabled ? "dark" : "light")} />
+          </div>
+        </div>
       </nav>
-      <div className="space-y-2 border-t border-line p-3">
-        <p className="truncate px-3 text-xs text-muted" title={user?.email ?? ""}>{user?.email}</p>
-        <button onClick={toggle} className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm text-muted hover:bg-accent-soft hover:text-ink">
-          {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
-          {theme === "dark" ? "Light theme" : "Dark theme"}
-        </button>
-        <button onClick={() => void signOut()} className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm text-muted hover:bg-accent-soft hover:text-ink">
+      <div className="space-y-1 border-t border-line px-3 pb-3 pt-3">
+        <p className="truncate rounded-lg px-3 py-2.5 text-sm font-medium text-muted" title={user?.email ?? ""}>{user?.email}</p>
+        <button onClick={() => void signOut()} className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-muted hover:bg-accent-soft hover:text-ink">
           <LogOut className="size-4" /> Sign out
         </button>
       </div>

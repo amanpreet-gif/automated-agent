@@ -1,4 +1,4 @@
-import { Loader2, TriangleAlert, X } from "lucide-react";
+import { Loader2, Moon, Sun, TriangleAlert, X } from "lucide-react";
 import { useEffect, type ButtonHTMLAttributes, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 export const cx = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(" ");
@@ -153,10 +153,29 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
   return (
     <button
       type="button" role="switch" aria-checked={checked} aria-label={label} onClick={() => onChange(!checked)}
-      className={cx("relative h-6 w-11 shrink-0 rounded-full transition-colors", checked ? "bg-accent" : "bg-line")}
+      className={cx("apple-switch relative h-7 w-12 shrink-0 rounded-full border p-0.5 transition-colors", checked ? "is-on" : "is-off")}
     >
-      <span className={cx("absolute top-0.5 size-5 rounded-full bg-surface transition-all", checked ? "left-[22px]" : "left-0.5")} />
+      <span className={cx("apple-switch-thumb absolute left-0.5 top-0.5 size-5 rounded-full transition-transform", checked && "translate-x-5")} />
     </button>
+  );
+}
+
+export function ThemeToggle({ isDark, onChange }: { isDark: boolean; onChange: (isDark: boolean) => void }) {
+  return (
+    <div className="theme-toggle-control flex items-center gap-2" role="group" aria-label="Color theme">
+      <Sun className={cx("size-4 transition-colors", !isDark ? "text-accent" : "text-muted")} aria-hidden />
+      <button
+        type="button"
+        role="switch"
+        aria-checked={isDark}
+        aria-label={`Switch to ${isDark ? "light" : "dark"} theme`}
+        onClick={() => onChange(!isDark)}
+        className={cx("theme-toggle relative h-7 w-12 shrink-0 rounded-full border p-0.5", isDark ? "is-dark" : "is-light")}
+      >
+        <span className={cx("theme-toggle-thumb absolute left-0.5 top-0.5 size-5 rounded-full transition-transform", isDark && "translate-x-5")} />
+      </button>
+      <Moon className={cx("size-4 transition-colors", isDark ? "text-accent" : "text-muted")} aria-hidden />
+    </div>
   );
 }
 
